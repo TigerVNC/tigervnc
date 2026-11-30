@@ -104,11 +104,6 @@ namespace core {
     //   will timeout. Only valid for an active timer.
     int getRemainingMs();
 
-    // isBefore()
-    //   Determine whether the Timer will timeout before the specified
-    //   time.
-    bool isBefore(timeval other);
-
   protected:
     timeval dueTime, lastDueTime;
     int timeoutMs;

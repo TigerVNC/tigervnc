@@ -51,7 +51,7 @@ int Timer::checkTimeouts() {
 
   gettimeofday(&start, nullptr);
   for (Timer* timer : pending) {
-    if (!timer->isBefore(start))
+    if (!isBefore(&timer->dueTime, &start))
       break;
     ready.push_back(timer);
   }
@@ -62,7 +62,7 @@ int Timer::checkTimeouts() {
       continue;
 
     // Changed timeout?
-    if (!timer->isBefore(start))
+    if (!isBefore(&timer->dueTime, &start))
       continue;
 
     pending.remove(timer);
@@ -99,7 +99,7 @@ int Timer::getNextTimeout() {
 void Timer::insertTimer(Timer* t) {
   std::list<Timer*>::iterator i;
   for (i=pending.begin(); i!=pending.end(); i++) {
-    if (t->isBefore((*i)->dueTime)) {
+    if (isBefore(&t->dueTime, &(*i)->dueTime)) {
       pending.insert(i, t);
       return;
     }
@@ -133,7 +133,7 @@ void Timer::repeat(int timeoutMs_) {
     timeoutMs = timeoutMs_;
 
   dueTime = addMillis(lastDueTime, timeoutMs);
-  if (isBefore(now)) {
+  if (isBefore(&dueTime, &now)) {
     // Time has jumped forwards, or we're not getting enough
     // CPU time for the timers
     dueTime = now;
@@ -157,10 +157,4 @@ int Timer::getTimeoutMs() {
 
 int Timer::getRemainingMs() {
   return msUntil(&dueTime);
-}
-
-bool Timer::isBefore(timeval other) {
-  return (dueTime.tv_sec < other.tv_sec) ||
-    ((dueTime.tv_sec == other.tv_sec) &&
-     (dueTime.tv_usec < other.tv_usec));
 }
