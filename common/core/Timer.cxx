@@ -51,7 +51,7 @@ int Timer::checkTimeouts() {
 
   gettimeofday(&start, nullptr);
   for (Timer* timer : pending) {
-    if (!isBefore(&timer->dueTime, &start))
+    if (msBetween(&start, &timer->dueTime) > 0)
       break;
     ready.push_back(timer);
   }
@@ -62,7 +62,7 @@ int Timer::checkTimeouts() {
       continue;
 
     // Changed timeout?
-    if (!isBefore(&timer->dueTime, &start))
+    if (msBetween(&start, &timer->dueTime) > 0)
       continue;
 
     pending.remove(timer);
