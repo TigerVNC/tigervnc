@@ -1,0 +1,24 @@
+# macOS fork notes
+
+## Building the viewer
+
+TigerVNC needs FLTK **1.3** (1.4 fails the CMake version check).
+`fltk@1.3` is keg-only, so point CMake at it instead of linking it.
+
+```sh
+brew install cmake fltk@1.3 pixman gnutls nettle gettext jpeg-turbo
+# if plain `fltk` (1.4) is installed it may be picked up first: brew uninstall fltk
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_VIEWER=ON \
+      -DCMAKE_PREFIX_PATH="$(brew --prefix fltk@1.3);/opt/homebrew"
+make -C build -j vncviewer          # binary: build/vncviewer/vncviewer
+make -C build dmg                   # optional: app bundle / disk image
+```
+
+## Fork changes
+
+- **Native full screen** (`MacNativeFullScreen`, default on): full screen on a
+  single monitor uses macOS native full screen, so the session gets its own
+  Space (three-finger swipe / Ctrl+arrow between it and other desktops; the
+  green button works too). `FullScreenMode=All/Selected` spanning several
+  monitors still uses FLTK's borderless full screen, since a native full-screen
+  window cannot span monitors. Use `-MacNativeFullScreen=0` for upstream behaviour.
