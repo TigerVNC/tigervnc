@@ -84,6 +84,9 @@ extern core::StringParameter display;
 extern core::EnumListParameter shortcutModifiers;
 
 extern core::BoolParameter fullscreenSystemKeys;
+#ifdef __APPLE__
+extern core::BoolParameter macNativeFullScreen;
+#endif
 extern core::BoolParameter alertOnFatalError;
 extern core::BoolParameter reconnectOnError;
 

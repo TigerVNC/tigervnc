@@ -23,6 +23,7 @@
 #include <assert.h>
 #include <dlfcn.h>
 
+#include <FL/Fl.H>
 #include <FL/Fl_Window.H>
 #include <FL/x.H>
 
@@ -42,6 +43,33 @@ void cocoa_prevent_native_fullscreen(Fl_Window *win)
 #if MAC_OS_X_VERSION_MAX_ALLOWED >= 100700
   nsw.collectionBehavior |= NSWindowCollectionBehaviorFullScreenNone;
 #endif
+}
+
+void cocoa_allow_native_fullscreen(Fl_Window *win)
+{
+  static bool observing = false;
+  NSWindow *nsw;
+
+  nsw = (NSWindow*)fl_xid(win);
+  assert(nsw);
+  nsw.collectionBehavior |= NSWindowCollectionBehaviorFullScreenPrimary;
+
+  if (observing)
+    return;
+  observing = true;
+
+  // FLTK only sends FL_FULLSCREEN for transitions it starts itself, so
+  // also forward those done by the system (e.g. the green button)
+  for (NSNotificationName name in @[NSWindowDidEnterFullScreenNotification,
+                                    NSWindowDidExitFullScreenNotification]) {
+    [[NSNotificationCenter defaultCenter]
+      addObserverForName:name object:nil queue:nil
+              usingBlock:^(NSNotification *note) {
+      Fl_Window *w = fl_find((Window)note.object);
+      if (w != nullptr)
+        Fl::handle(FL_FULLSCREEN, w);
+    }];
+  }
 }
 
 bool cocoa_is_trusted(bool prompt)
@@ -230,6 +258,13 @@ void cocoa_untap_keyboard()
 bool cocoa_screens_have_separate_spaces()
 {
   return [NSScreen screensHaveSeparateSpaces];
+}
+
+bool cocoa_win_is_native_fullscreen(Fl_Window *win)
+{
+  NSWindow *nsw;
+  nsw = (NSWindow*)fl_xid(win);
+  return nsw && (nsw.styleMask & NSWindowStyleMaskFullScreen);
 }
 
 bool cocoa_win_is_zoomed(Fl_Window *win)

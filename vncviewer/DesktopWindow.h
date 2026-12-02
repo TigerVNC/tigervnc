@@ -148,6 +148,7 @@ private:
   bool mouseGrabbed;
 
   bool regrabOnFocus;
+  bool fullscreenAnnounced;
 
   struct statsEntry {
     unsigned ups;

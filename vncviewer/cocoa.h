@@ -22,6 +22,7 @@
 class Fl_Window;
 
 void cocoa_prevent_native_fullscreen(Fl_Window *win);
+void cocoa_allow_native_fullscreen(Fl_Window *win);
 
 bool cocoa_is_trusted(bool prompt=false);
 
@@ -30,6 +31,7 @@ void cocoa_untap_keyboard();
 
 bool cocoa_screens_have_separate_spaces();
 
+bool cocoa_win_is_native_fullscreen(Fl_Window *win);
 bool cocoa_win_is_zoomed(Fl_Window *win);
 void cocoa_win_zoom(Fl_Window *win);
 

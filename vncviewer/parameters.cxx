@@ -254,6 +254,14 @@ core::BoolParameter
                          "the server when in full-screen mode"),
                        true);
 
+#ifdef __APPLE__
+core::BoolParameter
+  macNativeFullScreen("MacNativeFullScreen",
+                      _("Use native macOS full screen, in its own Space, "
+                        "when full screen covers a single monitor"),
+                      true);
+#endif
+
 #ifndef WIN32
 core::StringParameter
   via("via", _("SSH gateway to tunnel the connection via"), "");

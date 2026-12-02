@@ -89,6 +89,7 @@ DesktopWindow::DesktopWindow(int w, int h, CConn* cc_)
     delayedFullscreen(false), sentDesktopSize(false),
     pendingRemoteResize(false), lastResize({0, 0}),
     keyboardGrabbed(false), mouseGrabbed(false), regrabOnFocus(false),
+    fullscreenAnnounced(false),
     statsLastUpdates(0), statsLastPixels(0), statsLastPosition(0),
     statsGraph(nullptr)
 {
@@ -204,8 +205,11 @@ DesktopWindow::DesktopWindow(int w, int h, CConn* cc_)
   show();
 
 #ifdef __APPLE__
-  // FLTK does its own full screen, so disable the system one
-  cocoa_prevent_native_fullscreen(this);
+  // FLTK does its own full screen unless we ask for the system one
+  if (macNativeFullScreen)
+    cocoa_allow_native_fullscreen(this);
+  else
+    cocoa_prevent_native_fullscreen(this);
 #endif
 
   // Full screen events are not sent out for a hidden window,
@@ -855,8 +859,9 @@ int DesktopWindow::handle(int event)
     // Update scroll bars
     repositionWidgets();
 
-    // Show how to get out of full screen
-    if (fullscreen_active()) {
+    // Show how to get out of full screen (only once, as macOS native
+    // full screen reports both the request and its completion)
+    if (fullscreen_active() && !fullscreenAnnounced) {
       unsigned modifierMask;
 
       modifierMask = 0;
@@ -870,13 +875,15 @@ int DesktopWindow::handle(int event)
 
 #ifdef __APPLE__
     // Complain to the user if we won't have permission to grab keyboard
-    if (fullscreenSystemKeys && fullscreen_active()) {
+    if (fullscreenSystemKeys && fullscreen_active() && !fullscreenAnnounced) {
       // FIXME: There is some race during initial full screen where we
       //        fail to give focus to the popup, but we can work around
       //        it using a timer
       Fl::add_timeout(0, [](void*) { cocoa_is_trusted(true); }, nullptr);
     }
 #endif
+
+    fullscreenAnnounced = fullscreen_active();
 
     // Automatically toggle keyboard grab?
     if (fullscreenSystemKeys) {
@@ -1082,6 +1089,15 @@ void DesktopWindow::fullscreen_on()
 
   }
 
+#ifdef __APPLE__
+  // No explicit screens makes FLTK use native full screen, which gets
+  // its own Space but can only cover a single monitor. FLTK blindly
+  // toggles, so don't call it again if we are already there.
+  if (macNativeFullScreen && !allMonitors && !selectedMonitors) {
+    if (!cocoa_win_is_native_fullscreen(this))
+      fullscreen_screens(-1, -1, -1, -1);
+  } else
+#endif
   fullscreen_screens(top, bottom, left, right);
 
   if (!fullscreen_active())
