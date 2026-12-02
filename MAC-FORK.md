@@ -32,3 +32,8 @@ make -C build dmg                   # optional: app bundle / disk image
 
 File associations only apply to a bundled app: `make -C build dmg`, then copy
 `TigerVNC.app` to /Applications.
+- **Saved credentials**: on macOS the login dialog's checkbox is "Save password
+  in Keychain". Username and password are stored per server in the login
+  keychain (`TigerVNC: host::port`, visible in Keychain Access) and used
+  automatically next time. Credentials the server rejects are deleted, so you
+  are asked again instead of failing in a loop.

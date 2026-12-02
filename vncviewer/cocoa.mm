@@ -29,6 +29,7 @@
 
 #import <Cocoa/Cocoa.h>
 #import <ApplicationServices/ApplicationServices.h>
+#import <Security/Security.h>
 
 #include "cocoa.h"
 
@@ -304,4 +305,71 @@ void cocoa_set_cursor_pos(int x, int y)
   new_pos.x = x;
   new_pos.y = y;
   CGWarpMouseCursorPosition(new_pos);
+}
+
+static NSMutableDictionary *keychain_query(const char *server)
+{
+  return [NSMutableDictionary dictionaryWithDictionary:@{
+    (id)kSecClass: (id)kSecClassGenericPassword,
+    (id)kSecAttrService: @"TigerVNC",
+    (id)kSecAttrAccount: [NSString stringWithUTF8String:server],
+  }];
+}
+
+bool cocoa_keychain_load(const char *server, std::string *user,
+                         std::string *password)
+{
+  NSMutableDictionary *query;
+  CFTypeRef result;
+  NSDictionary *item;
+  NSData *data;
+
+  query = keychain_query(server);
+  query[(id)kSecReturnAttributes] = @YES;
+  query[(id)kSecReturnData] = @YES;
+  query[(id)kSecMatchLimit] = (id)kSecMatchLimitOne;
+
+  result = nullptr;
+  if (SecItemCopyMatching((CFDictionaryRef)query, &result) != errSecSuccess)
+    return false;
+
+  item = (NSDictionary*)result;
+
+  data = item[(id)kSecValueData];
+  password->assign((const char*)data.bytes, data.length);
+
+  // The user name (if any) is kept in the generic attribute
+  data = item[(id)kSecAttrGeneric];
+  if (user != nullptr)
+    user->assign(data ? (const char*)data.bytes : "", data ? data.length : 0);
+
+  CFRelease(result);
+
+  return true;
+}
+
+void cocoa_keychain_save(const char *server, const std::string &user,
+                         const std::string &password)
+{
+  NSMutableDictionary *item;
+  OSStatus status;
+
+  cocoa_keychain_delete(server);
+
+  item = keychain_query(server);
+  item[(id)kSecAttrLabel] =
+    [NSString stringWithFormat:@"TigerVNC: %s", server];
+  item[(id)kSecAttrGeneric] = [NSData dataWithBytes:user.data()
+                                             length:user.size()];
+  item[(id)kSecValueData] = [NSData dataWithBytes:password.data()
+                                           length:password.size()];
+
+  status = SecItemAdd((CFDictionaryRef)item, nullptr);
+  if (status != errSecSuccess)
+    NSLog(@"Unable to save password in the keychain: %d", (int)status);
+}
+
+void cocoa_keychain_delete(const char *server)
+{
+  SecItemDelete((CFDictionaryRef)keychain_query(server));
 }

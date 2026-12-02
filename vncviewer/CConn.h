@@ -121,6 +121,9 @@ private:
   size_t updateStartPos;
   unsigned long long bpsEstimate;
 
+#ifdef __APPLE__
+  std::string keychainName();
+#endif
   static std::string savedUsername;
   static std::string savedPassword;
 };

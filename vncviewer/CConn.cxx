@@ -69,6 +69,9 @@
 #include "PlatformPixelBuffer.h"
 #include "parameters.h"
 #include "vncviewer.h"
+#ifdef __APPLE__
+#include "cocoa.h"
+#endif
 
 std::string CConn::savedUsername;
 std::string CConn::savedPassword;
@@ -316,6 +319,10 @@ void CConn::processNextMsg(core::Timer*)
   } catch (rfb::auth_error& e) {
     savedUsername.clear();
     savedPassword.clear();
+#ifdef __APPLE__
+    // Don't keep retrying credentials the server rejected
+    cocoa_keychain_delete(keychainName().c_str());
+#endif
     vlog.error(_("Authentication failed: %s"), e.what());
     abort_connection(_("Failed to authenticate with the server. Reason "
                        "given by the server:\n\n%s"), e.what());
@@ -343,6 +350,13 @@ void CConn::processNextMsg(core::Timer*)
 }
 
 ////////////////////// CConnection callback methods //////////////////////
+
+#ifdef __APPLE__
+std::string CConn::keychainName()
+{
+  return core::format("%s::%d", serverHost.c_str(), serverPort);
+}
+#endif
 
 void CConn::getUserPasswd(std::string *user, std::string *password)
 {
@@ -375,6 +389,19 @@ void CConn::getUserPasswd(std::string *user, std::string *password)
     return;
   }
 
+#ifdef __APPLE__
+  {
+    std::string kcUser, kcPassword;
+    if (cocoa_keychain_load(keychainName().c_str(), &kcUser, &kcPassword) &&
+        (!user || !kcUser.empty())) {
+      if (user)
+        *user = kcUser;
+      *password = kcPassword;
+      return;
+    }
+  }
+#endif
+
   if (!user && passwordFileName[0]) {
     std::vector<uint8_t> obfPwd(8);
     FILE* fp;
@@ -402,10 +429,14 @@ void CConn::getUserPasswd(std::string *user, std::string *password)
   if (ret_val == 1) {
     bool keepPasswd;
 
+#ifdef __APPLE__
+    keepPasswd = d.getKeepPassword();
+#else
     if (reconnectOnError)
       keepPasswd = d.getKeepPassword();
     else
       keepPasswd = false;
+#endif
 
     if (user) {
       *user = d.getUser();
@@ -415,6 +446,11 @@ void CConn::getUserPasswd(std::string *user, std::string *password)
     *password = d.getPassword();
     if (keepPasswd)
       savedPassword = d.getPassword();
+#ifdef __APPLE__
+    if (keepPasswd)
+      cocoa_keychain_save(keychainName().c_str(),
+                          user ? d.getUser() : "", d.getPassword());
+#endif
   }
 
   if (ret_val != 1)
