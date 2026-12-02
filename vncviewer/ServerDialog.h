@@ -27,6 +27,7 @@
 
 class Fl_Widget;
 class Fl_Input_Choice;
+class Fl_Hold_Browser;
 
 class ServerDialog : public Fl_Window {
 protected:
@@ -43,17 +44,22 @@ protected:
   static void handleAbout(Fl_Widget *widget, void *data);
   static void handleCancel(Fl_Widget *widget, void *data);
   static void handleConnect(Fl_Widget *widget, void *data);
+  static void handleSession(Fl_Widget *widget, void *data);
+  static void handleSaveSession(Fl_Widget *widget, void *data);
+  static void handleDeleteSession(Fl_Widget *widget, void *data);
 
 private:
   void loadServerHistory();
   void saveServerHistory();
   void updateUsedDir(const char* filename);
+  void loadSessions();
 
   static void onServerHistoryRemove(Fl_Widget*, std::string s, void* data);
   static std::string serverHistoryNormalize(const std::string s);
 
 protected:
   Fl_Suggestion_Input *serverName;
+  Fl_Hold_Browser *sessionList;
   std::list<std::string> serverHistory;
   std::string usedDir;
 };
