@@ -22,3 +22,13 @@ make -C build dmg                   # optional: app bundle / disk image
   green button works too). `FullScreenMode=All/Selected` spanning several
   monitors still uses FLTK's borderless full screen, since a native full-screen
   window cannot span monitors. Use `-MacNativeFullScreen=0` for upstream behaviour.
+- **Double-click sessions**: the app registers `.tigervnc` files (the format
+  written by "Save as..."). Opening one from Finder/Dock connects straight away,
+  each session in its own process.
+- **Saved sessions list** in the connect dialog: "Save session..." stores the
+  current server and options as `~/.config/tigervnc/sessions/<name>.tigervnc`;
+  click a session to load it, double-click (or Enter) to connect, "Delete" to
+  remove it. These are ordinary `.tigervnc` files, so they also double-click.
+
+File associations only apply to a bundled app: `make -C build dmg`, then copy
+`TigerVNC.app` to /Applications.
