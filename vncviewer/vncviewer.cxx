@@ -57,6 +57,9 @@
 #include <FL/Fl_PNG_Image.H>
 #include <FL/Fl_Sys_Menu_Bar.H>
 #include <FL/fl_ask.H>
+#ifdef __APPLE__
+#include <FL/x.H>
+#endif
 
 #include "fltk/Fl_Password_Input.h"
 #include "fltk/theme.h"
@@ -220,9 +223,9 @@ static void about_callback(Fl_Widget* /*widget*/, void* /*data*/)
   about_vncviewer();
 }
 
-static void new_connection_cb(Fl_Widget* /*widget*/, void* /*data*/)
+static void spawn_viewer(const char *arg)
 {
-  const char *argv[2];
+  const char *argv[3];
   pid_t pid;
 
   pid = fork();
@@ -235,12 +238,30 @@ static void new_connection_cb(Fl_Widget* /*widget*/, void* /*data*/)
     return;
 
   argv[0] = argv0;
-  argv[1] = nullptr;
+  argv[1] = arg;
+  argv[2] = nullptr;
 
   execvp(argv[0], (char * const *)argv);
 
   vlog.error(_("Error starting new connection: %s"), strerror(errno));
   _exit(1);
+}
+
+static void new_connection_cb(Fl_Widget* /*widget*/, void* /*data*/)
+{
+  spawn_viewer(nullptr);
+}
+
+// Finder opened a .tigervnc file (e.g. double-click)
+static void open_file_cb(const char *filename)
+{
+  // Every connection gets its own process, like "New connection"
+  spawn_viewer(filename);
+
+  // Nothing to keep if we were only showing the connect dialog,
+  // which is the case when the file launched us
+  if (!inMainloop)
+    exit(0);
 }
 #endif
 
@@ -362,6 +383,7 @@ static void init_fltk()
   Fl_Mac_App_Menu::quit = _("Quit TigerVNC");
 
   fl_mac_set_about(about_callback, nullptr);
+  fl_open_callback(open_file_cb);
 
   Fl_Sys_Menu_Bar *menubar;
   menubar = new Fl_Sys_Menu_Bar(0, 0, 500, 25);
