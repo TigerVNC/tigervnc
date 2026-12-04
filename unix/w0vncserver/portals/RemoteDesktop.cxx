@@ -103,7 +103,7 @@ struct PipeWireStreamData {
 };
 
 RemoteDesktop::RemoteDesktop(std::string restoreToken_,
-                             std::function<void(int fd, uint32_t nodeId)>
+                             std::function<void(int fd, uint32_t nodeId, core::Rect geometry)>
                                startPipewireCb_,
                              std::function<void(const char*)>
                                cancelStartCb_,
@@ -647,7 +647,7 @@ void RemoteDesktop::handleOpenPipewireRemote(GObject *proxy,
   }
 
   // FIXME: Handle multiple streams
-  startPipewireCb(fd, pd->pwNodeId);
+  startPipewireCb(fd, pd->pwNodeId, pd->geometry);
 }
 
 bool RemoteDesktop::parseStreams(GVariant* streams)

@@ -27,6 +27,7 @@
 #include <gio/gio.h>
 
 namespace rfb { class VNCServer; }
+namespace core { struct Rect; }
 
 class PortalProxy;
 class Clipboard;
@@ -36,7 +37,7 @@ struct PipeWireStreamData;
 class RemoteDesktop {
 public:
   RemoteDesktop(std::string restoreToken,
-                std::function<void(int fd, uint32_t nodeId)> startPipewireCb,
+                std::function<void(int fd, uint32_t nodeId, core::Rect geometry)> startPipewireCb,
                 std::function<void(const char*)> cancelStartCb,
                 std::function<void()> initClipboardCb,
                 std::function<void()> clipboardSubscribeCb);
@@ -104,7 +105,7 @@ private:
 
   std::string restoreToken;
 
-  std::function<void(int fd, uint32_t nodeId)> startPipewireCb;
+  std::function<void(int fd, uint32_t nodeId, core::Rect geometry)> startPipewireCb;
   std::function<void(const char* reason)> cancelStartCb;
   std::function<void()> initClipboardCb;
   std::function<void()> clipboardSubscribeCb;
