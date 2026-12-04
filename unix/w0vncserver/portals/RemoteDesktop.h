@@ -27,15 +27,17 @@
 #include <gio/gio.h>
 
 namespace rfb { class VNCServer; }
+namespace core { struct Rect; }
 
 class PortalProxy;
 class Clipboard;
 struct PendingData;
+struct PipeWireStreamData;
 
 class RemoteDesktop {
 public:
   RemoteDesktop(std::string restoreToken,
-                std::function<void(int fd, uint32_t nodeId)> startPipewireCb,
+                std::function<void(int fd, uint32_t nodeId, core::Rect geometry)> startPipewireCb,
                 std::function<void(const char*)> cancelStartCb,
                 std::function<void()> initClipboardCb,
                 std::function<void()> clipboardSubscribeCb);
@@ -81,6 +83,8 @@ private:
 
   // Parses ScreenCast streams. Returns false on error
   bool parseStreams(GVariant* streams);
+  // Parses a single ScreenCast stream
+  void parseStream(GVariant* stream);
 
   // Loads the restore token, returns false on error
   bool loadRestoreToken();
@@ -94,14 +98,14 @@ private:
   bool clipboardEnabled;
   std::string sessionHandle;
 
-  uint32_t pipewireNodeId;
+  PipeWireStreamData* pd;
   PortalProxy* remoteDesktop;
   PortalProxy* screenCast;
   PortalProxy* session;
 
   std::string restoreToken;
 
-  std::function<void(int fd, uint32_t nodeId)> startPipewireCb;
+  std::function<void(int fd, uint32_t nodeId, core::Rect geometry)> startPipewireCb;
   std::function<void(const char* reason)> cancelStartCb;
   std::function<void()> initClipboardCb;
   std::function<void()> clipboardSubscribeCb;
