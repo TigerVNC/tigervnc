@@ -31,6 +31,7 @@ namespace rfb { class VNCServer; }
 class PortalProxy;
 class Clipboard;
 struct PendingData;
+struct PipeWireStreamData;
 
 class RemoteDesktop {
 public:
@@ -81,6 +82,8 @@ private:
 
   // Parses ScreenCast streams. Returns false on error
   bool parseStreams(GVariant* streams);
+  // Parses a single ScreenCast stream
+  void parseStream(GVariant* stream);
 
   // Loads the restore token, returns false on error
   bool loadRestoreToken();
@@ -94,7 +97,7 @@ private:
   bool clipboardEnabled;
   std::string sessionHandle;
 
-  uint32_t pipewireNodeId;
+  PipeWireStreamData* pd;
   PortalProxy* remoteDesktop;
   PortalProxy* screenCast;
   PortalProxy* session;
