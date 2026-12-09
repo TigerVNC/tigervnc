@@ -146,6 +146,10 @@ void PipeWirePixelBuffer::processFrame(spa_buffer* buffer)
     region = getRect();
 
   srcBuffer = (uint8_t*)buffer->datas[0].data;
+  if (!srcBuffer) {
+    vlog.error(_("PipeWire buffer data is null"));
+    return;
+  }
   srcStride = chunk->stride / (pipewirePixelFormat.bpp / 8);
 
   region.get_rects(&rects);
