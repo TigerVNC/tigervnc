@@ -33,7 +33,7 @@ class PipeWirePixelBuffer : public rfb::ManagedPixelBuffer,
                             public PipeWireStream {
 public:
   PipeWirePixelBuffer(int32_t pipewireFd, uint32_t pipewireId,
-                      rfb::VNCServer* server);
+                      core::Rect geometry, rfb::VNCServer* server);
   ~PipeWirePixelBuffer();
 
 private:
