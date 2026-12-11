@@ -128,8 +128,14 @@ void PipeWirePixelBuffer::processFrame(spa_buffer* buffer)
   // Detect dropped frames. We can't rely on the damage events we've
   // gotten and have to mark the entire frame as damaged
   // https://bugs.kde.org/show_bug.cgi?id=510561
-  frameDropped = (header->seq != lastSequence + 1);
-  lastSequence = header->seq;
+  // Header metadata is optional, so without it we have no sequence
+  // number and must assume that the frame may have been dropped.
+  if (header) {
+    frameDropped = (header->seq != lastSequence + 1);
+    lastSequence = header->seq;
+  } else {
+    frameDropped = true;
+  }
 
   region = frameDropped ? getRect() : accumulatedDamage;
 
@@ -140,6 +146,10 @@ void PipeWirePixelBuffer::processFrame(spa_buffer* buffer)
     region = getRect();
 
   srcBuffer = (uint8_t*)buffer->datas[0].data;
+  if (!srcBuffer) {
+    vlog.error(_("PipeWire buffer data is null"));
+    return;
+  }
   srcStride = chunk->stride / (pipewirePixelFormat.bpp / 8);
 
   region.get_rects(&rects);
