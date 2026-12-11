@@ -69,6 +69,10 @@ namespace rdr {
 #endif
 
       if (length > (size_t)(end - ptr)) {
+        // Underflow sanity check
+        if (length > (1U << 31))
+          throw std::length_error("Excessive input size requested");
+
         if (restorePoint != nullptr) {
           bool ret;
           size_t restoreDiff;
