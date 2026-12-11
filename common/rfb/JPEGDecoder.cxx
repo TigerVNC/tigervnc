@@ -104,6 +104,9 @@ bool JPEGDecoder::readSegment(rdr::InStream* is, rdr::OutStream* os)
 
   len = is->readU16();
 
+  if (len < 2)
+    throw protocol_error(_("Invalid JPEG segment size"));
+
   if (!is->hasDataOrRestore(len-2))
     return false;
 
