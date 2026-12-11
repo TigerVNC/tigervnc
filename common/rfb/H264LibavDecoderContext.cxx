@@ -188,7 +188,8 @@ void H264LibavDecoderContext::decode(const uint8_t* h264_in_buffer,
   if ((frame->width < rect.width()) || (frame->height < rect.height()))
     return;
 
-  sws = sws_getCachedContext(sws, frame->width, frame->height, avctx->pix_fmt,
+  sws = sws_getCachedContext(sws, frame->width, frame->height,
+                             (AVPixelFormat)frame->format,
                              frame->width, frame->height, AV_PIX_FMT_RGB32,
                              SWS_POINT, nullptr, nullptr, nullptr);
   if (!sws)
