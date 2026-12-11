@@ -25,6 +25,7 @@
 
 #include <assert.h>
 
+#include <core/i18n.h>
 #include <core/string.h>
 
 #include <rdr/InStream.h>
@@ -82,7 +83,7 @@ bool JPEGDecoder::readSegment(rdr::InStream* is, rdr::OutStream* os)
 
   if (marker != 0xff)
     throw protocol_error(
-      core::format("Invalid JPEG segment marker: 0x%02x", marker));
+      core::format(_("Invalid JPEG segment marker: 0x%02x"), marker));
 
   // Markers without data
   if ((type == 0x01) || ((type >= 0xd0) && type <= 0xd9)) {
