@@ -159,8 +159,10 @@ void about_vncviewer()
   fl_message("%s", about_text());
 }
 
-static void mainloop(const char* vncserver, network::Socket* sock)
+static int mainloop(const char* vncserver, network::Socket* sock, bool staticServerName)
 {
+  int ret = 0;
+  
   while (true) {
     CConn *cc;
 
@@ -185,6 +187,7 @@ static void mainloop(const char* vncserver, network::Socket* sock)
     delete cc;
 
     if (fatalError) {
+      ret = -1;
       assert(!exitError.empty());
       if (alertOnFatalError)
         fl_alert("%s", exitError.c_str());
@@ -195,23 +198,32 @@ static void mainloop(const char* vncserver, network::Socket* sock)
       break;
 
     if(reconnectOnError && (sock == nullptr)) {
-      int ret;
-      ret = fl_choice(_("%s\n\n"
+      int val;
+      val = fl_choice(_("%s\n\n"
                         "Attempt to reconnect?"),
                       nullptr, _("Reconnect"), fl_close,
                       exitError.c_str());
       exitError.clear();
-      if (ret == 1)
+      if (val == 1)
         continue;
-      else
+      else if (staticServerName) {
+	// no need to retry again
+        exit(-2);
+      }
+      else {
+        ret = -2;
         break;
+      }
     }
 
-    if (alertOnFatalError)
+    if (alertOnFatalError) {
+      ret = -3;
       fl_alert("%s", exitError.c_str());
-
+    }
     break;
   }
+
+  return ret;
 }
 
 #ifdef __APPLE__
@@ -560,7 +572,7 @@ static void mktunnel()
 }
 #endif /* !WIN32 */
 
-int main(int argc, char** argv)
+int internalMain(int argc, char** argv)
 {
   argv0 = argv[0];
 
@@ -569,6 +581,7 @@ int main(int argc, char** argv)
   fprintf(stderr,"\n%s\n", about_text());
 
   core::initStdIOLoggers();
+  bool staticServerName = false;
 #ifdef WIN32
   const char* tmp;
   struct stat st;
@@ -637,10 +650,11 @@ int main(int argc, char** argv)
       fprintf(stderr, _("%s: Extra argument '%s'\n"), argv[0], argv[i]);
       fprintf(stderr, _("See '%s --help' for more information.\n"),
               argv[0]);
-      exit(0);
+      exit(2);
     }
 
     vncServerName = argv[i];
+    staticServerName = true;
     i++;
   }
 
@@ -725,9 +739,9 @@ int main(int argc, char** argv)
     }
   } else {
     if (vncServerName.empty()) {
-      vncServerName = ServerDialog::run(defaultServerName.c_str());
+      int ret = ServerDialog::run(defaultServerName, vncServerName);
       if (vncServerName.empty())
-        return 1;
+        return ret;
     }
 
 #ifndef WIN32
@@ -743,8 +757,33 @@ int main(int argc, char** argv)
   }
 
   inMainloop = true;
-  mainloop(vncServerName.c_str(), sock);
+  int ret = mainloop(vncServerName.c_str(), sock, staticServerName);
   inMainloop = false;
 
-  return 0;
+  return ret;
+}
+
+void initGlobals()
+{
+    vncServerName.clear();
+    inMainloop = false;
+    exitMainloop = false;
+    exitError.clear();
+    fatalError = false;
+}
+
+int main(int argc, char** argv)
+{
+  int ret = -1;
+
+  // As long as we have connection Errors show the main window again
+  // to correct server settings or password.
+  // Cancel and Window closure will have ret value 1
+  // Successfull connection with close window has ret value 0
+  while(ret < 0) {
+    initGlobals(); 
+    ret = internalMain(argc, argv);
+  }
+
+  return ret;
 }
