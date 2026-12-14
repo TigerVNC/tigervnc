@@ -195,6 +195,12 @@ core::EnumParameter
           {"None", "Shrink", "Fit"}, "None");
 
 core::BoolParameter
+  windowPerScreen("WindowPerScreen",
+                  _("Show each screen of a multi-screen remote session "
+                    "in a separate window"),
+                  false);
+
+core::BoolParameter
   remoteResize("RemoteResize",
                _("Dynamically resize the remote desktop size as the "
                  "size of the local client window changes"),
@@ -300,6 +306,7 @@ static core::Parameter* parameterArray[] = {
   &fullScreenMode,
   &fullScreenSelectedMonitors,
   &scaling,
+  &windowPerScreen,
   /* Input */
   &viewOnly,
   &emulateMiddleButton,

@@ -23,6 +23,7 @@
 #include <list>
 #include <map>
 #include <string>
+#include <vector>
 
 #include <sys/time.h>
 
@@ -33,6 +34,7 @@
 namespace rfb { class ModifiablePixelBuffer; }
 
 class CConn;
+class ScreenWindow;
 class Surface;
 class Viewport;
 
@@ -106,6 +108,7 @@ private:
   static void reconfigureFullscreen(void *data);
   void remoteResize();
 
+  void updateScreenWindows();
   void updateViewportSize();
   void repositionWidgets();
 
@@ -125,6 +128,7 @@ private:
   CConn* cc;
   Fl_Scrollbar *hscroll, *vscroll;
   Viewport *viewport;
+  std::vector<ScreenWindow*> screenWindows;
   Surface *offscreen;
 
   struct Overlay {

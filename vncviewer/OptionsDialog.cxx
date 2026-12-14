@@ -366,6 +366,8 @@ void OptionsDialog::loadOptions(void)
   else
     scalingChoice->value(0);
 
+  windowPerScreenCheckbox->value(windowPerScreen);
+
   /* Misc. */
   sharedCheckbox->value(shared);
   reconnectCheckbox->value(reconnectOnError);
@@ -530,6 +532,8 @@ void OptionsDialog::storeOptions(void)
     scaling.setParam("Shrink");
   else
     scaling.setParam("None");
+
+  windowPerScreen.setParam(windowPerScreenCheckbox->value());
 
   /* Misc. */
   shared.setParam(sharedCheckbox->value());
@@ -1252,7 +1256,7 @@ void OptionsDialog::createDisplayPage(int tx, int ty, int tw, int th)
 
   /* Scaling */
   ty += GROUP_LABEL_OFFSET;
-  Fl_Group *scalingGroup = new Fl_Group(tx, ty, width, 0, _("Scaling"));
+  Fl_Group *scalingGroup = new Fl_Group(tx, ty, width, 0, _("Remote desktop"));
   scalingGroup->labelfont(FL_BOLD);
   scalingGroup->box(FL_FLAT_BOX);
   scalingGroup->align(FL_ALIGN_LEFT | FL_ALIGN_TOP);
@@ -1273,6 +1277,12 @@ void OptionsDialog::createDisplayPage(int tx, int ty, int tw, int th)
     fltk_adjust_choice(scalingChoice);
 
     ty += CHOICE_HEIGHT + TIGHT_MARGIN;
+
+    windowPerScreenCheckbox = new Fl_Check_Button(LBLRIGHT(tx, ty,
+                                                           CHECK_MIN_WIDTH,
+                                                           CHECK_HEIGHT,
+                                                           _("Show each remote screen in a separate window")));
+    ty += CHECK_HEIGHT + TIGHT_MARGIN;
   }
   ty -= TIGHT_MARGIN;
 

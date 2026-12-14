@@ -20,20 +20,25 @@
 #ifndef __VIEWPORT_H__
 #define __VIEWPORT_H__
 
+#include <set>
+
 #include <core/Rect.h>
 
 #include <FL/Fl_Widget.H>
 
 #include "EmulateMB.h"
+#include "FramebufferMapping.h"
 #include "Keyboard.h"
 #include "ShortcutHandler.h"
 
 class Fl_Menu_Button;
 class Fl_RGB_Image;
+class Fl_Window;
 
 class CConn;
 class Keyboard;
 class PlatformPixelBuffer;
+class ScreenView;
 class Surface;
 
 class Viewport : public Fl_Widget, protected EmulateMB,
@@ -49,15 +54,36 @@ public:
   // Change the size of the remote framebuffer. This is independent of
   // the widget size, which is the size it is displayed at.
   void resizeFramebuffer(int w, int h);
-  int framebufferWidth();
-  int framebufferHeight();
+  PlatformPixelBuffer* framebuffer();
 
-  // Is the framebuffer displayed at a size other than its own?
+  // Which part of the framebuffer is shown by this widget (the entire
+  // framebuffer by default)
+  void setSourceRect(const core::Rect& r);
+  const core::Rect& sourceRect();
+
+  // Is the source rectangle displayed at a size other than its own?
   bool isScaled();
 
   // Convert between widget and framebuffer coordinates
   core::Point toFramebuffer(const core::Point& pos);
   core::Point fromFramebuffer(const core::Point& pos);
+
+  // Other widgets showing parts of the framebuffer, which share the
+  // input handling of this one
+  void addView(ScreenView* view);
+  void removeView(ScreenView* view);
+
+  // Pointer and focus events from this widget or any of the views
+  void handlePointerEvent(int event, const core::Point& fbPos);
+  void handleFocusIn();
+  void handleFocusOut();
+
+  // Cursor images for showing the remote cursor at a given scale
+  Fl_RGB_Image* createCursor(double scale_x, double scale_y,
+                             core::Point* hotspot);
+  static void freeCursor(Fl_RGB_Image* image);
+  void applyCursor(Fl_Window* win, Fl_RGB_Image* image,
+                   const core::Point& hotspot);
 
   // New image for the locally rendered cursor
   void setCursor();
@@ -87,6 +113,8 @@ protected:
 private:
   bool hasFocus();
 
+  FramebufferMapping mapping();
+
   // Show the currently set (or system) cursor
   void showCursor();
 
@@ -94,7 +122,6 @@ private:
 
   void flushPendingClipboard();
 
-  void handlePointerEvent(const core::Point& pos, uint16_t buttonMask);
   static void handlePointerTimeout(void *data);
 
   void resetKeyboard();
@@ -119,6 +146,9 @@ private:
   CConn* cc;
 
   PlatformPixelBuffer* frameBuffer;
+  core::Rect srcRect;
+
+  std::set<ScreenView*> views;
 
   core::Point lastPointerPos;
   uint16_t lastButtonMask;

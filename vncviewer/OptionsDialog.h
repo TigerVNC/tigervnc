@@ -163,6 +163,7 @@ protected:
   Fl_Round_Button *selectedMonitorsButton;
   Fl_Monitor_Arrangement *monitorArrangement;
   Fl_Choice *scalingChoice;
+  Fl_Check_Button *windowPerScreenCheckbox;
 
   /* Misc. */
   Fl_Check_Button *sharedCheckbox;

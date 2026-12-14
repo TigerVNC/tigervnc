@@ -21,6 +21,7 @@ add_executable(vncviewer
   Surface.cxx
   OptionsDialog.cxx
   PlatformPixelBuffer.cxx
+  ScreenWindow.cxx
   Viewport.cxx
   parameters.cxx
   touch.cxx

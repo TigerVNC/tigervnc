@@ -41,10 +41,12 @@
 #include "DesktopWindow.h"
 #include "MonitorIndicesParameter.h"
 #include "OptionsDialog.h"
+#include "PlatformPixelBuffer.h"
 #include "parameters.h"
 #include "vncviewer.h"
 #include "CConn.h"
 #include "Surface.h"
+#include "ScreenWindow.h"
 #include "Viewport.h"
 #include "touch.h"
 #include "fltk/event_dispatch_handler.h"
@@ -269,6 +271,11 @@ DesktopWindow::~DesktopWindow()
 
   OptionsDialog::removeCallback(handleOptions);
 
+  // These reference the viewport, so must go before it does
+  for (ScreenWindow* win : screenWindows)
+    delete win;
+  screenWindows.clear();
+
   while (!overlays.empty()) {
     delete overlays.front().surface;
     overlays.pop_front();
@@ -328,11 +335,21 @@ void DesktopWindow::updateCaption()
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wformat-nonliteral"
 
-  windowName = core::format(labelFormat, name.c_str());
+  if (screenWindows.empty()) {
+    windowName = core::format(labelFormat, name.c_str());
+  } else {
+    // Make it clear which remote screen this window is showing
+    windowName = core::format(labelFormat,
+                              core::format(_("%s (screen %d)"),
+                                           name.c_str(), 1).c_str());
+  }
 
 #pragma GCC diagnostic pop
 
   copy_label(windowName.c_str());
+
+  for (ScreenWindow* win : screenWindows)
+    win->updateCaption(name.c_str());
 }
 
 
@@ -355,11 +372,15 @@ void DesktopWindow::resizeFramebuffer(int new_w, int new_h)
   bool maximized;
   int old_w, old_h;
 
-  old_w = viewport->framebufferWidth();
-  old_h = viewport->framebufferHeight();
+  old_w = viewport->framebuffer()->width();
+  old_h = viewport->framebuffer()->height();
 
-  if ((new_w == old_w) && (new_h == old_h))
+  // The screen layout might have changed even if the size hasn't
+  if ((new_w == old_w) && (new_h == old_h)) {
+    updateScreenWindows();
+    repositionWidgets();
     return;
+  }
 
   maximized = false;
 
@@ -384,6 +405,8 @@ void DesktopWindow::resizeFramebuffer(int new_w, int new_h)
   }
 
   viewport->resizeFramebuffer(new_w, new_h);
+
+  updateScreenWindows();
 
   // Also adjusts the display size of the viewport
   repositionWidgets();
@@ -414,6 +437,10 @@ void DesktopWindow::setCursorPos(const core::Point& fbPos)
     // Do nothing if we do not have the mouse captured.
     return;
   }
+
+  // Only the part of the session shown in this window
+  if (!viewport->sourceRect().contains(fbPos))
+    return;
 
   pos = viewport->fromFramebuffer(fbPos);
 
@@ -1295,6 +1322,12 @@ void DesktopWindow::remoteResize()
   if (!cc->server.supportsSetDesktopSize)
     return;
 
+  // Our windows don't map to a single remote screen layout when the
+  // remote screens are shown in separate windows, so leave the
+  // server's layout alone
+  if (!screenWindows.empty())
+    return;
+
   // Don't pester the server with a resize until we have our final size
   // FIXME: Some window managers (e.g. mutter) will do multiple resizes
   //        every time we enter or leave full screen, which we'd also
@@ -1484,13 +1517,114 @@ void DesktopWindow::remoteResize()
 }
 
 
+void DesktopWindow::updateScreenWindows()
+{
+  const rfb::ScreenSet& layout = cc->server.screenLayout();
+  core::Rect fbRect;
+  std::vector<core::Rect> screens;
+  bool wasActive;
+
+  fbRect = core::Rect(0, 0, viewport->framebuffer()->width(),
+                      viewport->framebuffer()->height());
+
+  if (windowPerScreen && (layout.num_screens() > 1) &&
+      layout.validate(fbRect.width(), fbRect.height())) {
+    for (const rfb::Screen& screen : layout) {
+      core::Rect r;
+
+      r = screen.dimensions.intersect(fbRect);
+      if (r.is_empty())
+        continue;
+
+      screens.push_back(r);
+    }
+
+    // Left to right, then top to bottom, as that is how people
+    // usually number their monitors
+    std::sort(screens.begin(), screens.end(),
+              [](const core::Rect& a, const core::Rect& b) {
+                if (a.tl.x != b.tl.x)
+                  return a.tl.x < b.tl.x;
+                return a.tl.y < b.tl.y;
+              });
+  }
+
+  wasActive = !screenWindows.empty();
+
+  if (screens.size() < 2) {
+    if (wasActive)
+      vlog.debug("Showing all remote screens in a single window");
+
+    for (ScreenWindow* win : screenWindows)
+      delete win;
+    screenWindows.clear();
+
+    viewport->setSourceRect(fbRect);
+    return;
+  }
+
+  if (!wasActive)
+    vlog.debug("Showing %d remote screens in separate windows",
+               (int)screens.size());
+
+  // The first screen goes in this window
+  viewport->setSourceRect(screens[0]);
+
+  // Reuse existing windows where possible so they stay where the user
+  // put them
+  while (screenWindows.size() > screens.size() - 1) {
+    delete screenWindows.back();
+    screenWindows.pop_back();
+  }
+
+  for (size_t idx = 1; idx < screens.size(); idx++) {
+    ScreenWindow* win;
+
+    if (idx - 1 < screenWindows.size()) {
+      screenWindows[idx - 1]->setSourceRect(screens[idx]);
+      continue;
+    }
+
+    win = new ScreenWindow(viewport, screens[idx], idx + 1);
+    screenWindows.push_back(win);
+    win->show();
+  }
+
+  // The window titles include the screen numbers
+  updateCaption();
+
+  // The window was probably sized for the entire framebuffer, so shrink
+  // it to the first screen
+  if (!wasActive && !fullscreen_active()) {
+    bool maximized;
+
+#ifdef WIN32
+    maximized = win32_win_is_maximized(this);
+#elif defined(__APPLE__)
+    maximized = cocoa_win_is_zoomed(this);
+#else
+    maximized = x11_win_is_maximized(this);
+#endif
+
+    if (!maximized) {
+      int sx, sy, sw, sh;
+
+      Fl::screen_work_area(sx, sy, sw, sh, x(), y());
+
+      size(std::min(screens[0].width(), sw),
+           std::min(screens[0].height(), sh));
+    }
+  }
+}
+
+
 void DesktopWindow::updateViewportSize()
 {
   int fb_w, fb_h;
   int new_w, new_h;
 
-  fb_w = viewport->framebufferWidth();
-  fb_h = viewport->framebufferHeight();
+  fb_w = viewport->sourceRect().width();
+  fb_h = viewport->sourceRect().height();
 
   new_w = fb_w;
   new_h = fb_h;
@@ -1625,8 +1759,12 @@ void DesktopWindow::handleOptions(void *data)
   else if (!fullScreen && self->fullscreen_active())
     self->fullscreen_off();
 
-  // Scaling might have changed
+  // Scaling or the screen windows might have changed
+  self->updateScreenWindows();
   self->repositionWidgets();
+
+  for (ScreenWindow* win : self->screenWindows)
+    win->resize(win->x(), win->y(), win->w(), win->h());
 }
 
 void DesktopWindow::handleFullscreenTimeout(void *data)

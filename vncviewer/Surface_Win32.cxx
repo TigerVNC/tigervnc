@@ -96,10 +96,13 @@ void Surface::draw(Surface* dst, int src_x, int src_y,
   DeleteDC(dstdc);
 }
 
-void Surface::drawScaled(int dst_x, int dst_y, int dst_w, int dst_h,
-                         int clip_x, int clip_y, int clip_w, int clip_h)
+void Surface::drawScaled(const core::Rect& src, const core::Rect& dst,
+                         const core::Rect& clip)
 {
   HDC dc;
+
+  if (src.is_empty() || dst.is_empty() || clip.is_empty())
+    return;
 
   dc = CreateCompatibleDC(fl_gc);
   if (!dc)
@@ -110,16 +113,16 @@ void Surface::drawScaled(int dst_x, int dst_y, int dst_w, int dst_h,
 
   SaveDC(fl_gc);
 
-  IntersectClipRect(fl_gc, clip_x, clip_y,
-                    clip_x + clip_w, clip_y + clip_h);
+  IntersectClipRect(fl_gc, clip.tl.x, clip.tl.y, clip.br.x, clip.br.y);
 
   // HALFTONE gives proper filtering when shrinking, but requires the
   // brush origin to be reset afterwards
   SetStretchBltMode(fl_gc, HALFTONE);
   SetBrushOrgEx(fl_gc, 0, 0, nullptr);
 
-  if (!StretchBlt(fl_gc, dst_x, dst_y, dst_w, dst_h,
-                  dc, 0, 0, width(), height(), SRCCOPY)) {
+  if (!StretchBlt(fl_gc, dst.tl.x, dst.tl.y, dst.width(), dst.height(),
+                  dc, src.tl.x, src.tl.y, src.width(), src.height(),
+                  SRCCOPY)) {
     // See comment in draw() above
     if (GetLastError() != ERROR_INVALID_HANDLE)
       throw core::win32_error("StretchBlt", GetLastError());
@@ -130,9 +133,8 @@ void Surface::drawScaled(int dst_x, int dst_y, int dst_w, int dst_h,
   DeleteDC(dc);
 }
 
-void Surface::drawScaled(Surface* dst,
-                         int dst_x, int dst_y, int dst_w, int dst_h,
-                         int clip_x, int clip_y, int clip_w, int clip_h)
+void Surface::drawScaled(Surface* target, const core::Rect& src,
+                         const core::Rect& dst, const core::Rect& clip)
 {
   HDC origdc, dstdc;
 
@@ -140,12 +142,12 @@ void Surface::drawScaled(Surface* dst,
   if (!dstdc)
     throw core::win32_error("CreateCompatibleDC", GetLastError());
 
-  if (!SelectObject(dstdc, dst->bitmap))
+  if (!SelectObject(dstdc, target->bitmap))
     throw core::win32_error("SelectObject", GetLastError());
 
   origdc = fl_gc;
   fl_gc = dstdc;
-  drawScaled(dst_x, dst_y, dst_w, dst_h, clip_x, clip_y, clip_w, clip_h);
+  drawScaled(src, dst, clip);
   fl_gc = origdc;
 
   DeleteDC(dstdc);

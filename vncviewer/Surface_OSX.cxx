@@ -104,40 +104,60 @@ static void render(CGContextRef gc, CGColorSpaceRef lut,
   CGImageRelease(image);
 }
 
+// Note that dst and clip are expected to already be converted to
+// macOS bottom left coordinates
 static void render_scaled(CGContextRef gc, CGColorSpaceRef lut,
                           const unsigned char* data,
-                          int src_w, int src_h,
-                          int x, int y, int w, int h,
-                          int clip_x, int clip_y,
-                          int clip_w, int clip_h)
+                          int width, int height,
+                          const core::Rect& src, const core::Rect& dst,
+                          const core::Rect& clip)
 {
   CGRect rect;
-  CGImageRef image;
+  CGImageRef image, subimage;
 
-  image = create_image(lut, data, src_w, src_h, true);
+  if (src.is_empty() || dst.is_empty() || clip.is_empty())
+    return;
+
+  image = create_image(lut, data, width, height, true);
+
+  rect.origin.x = src.tl.x;
+  rect.origin.y = src.tl.y;
+  rect.size.width = src.width();
+  rect.size.height = src.height();
+
+  subimage = CGImageCreateWithImageInRect(image, rect);
+  if (!subimage)
+    throw std::runtime_error("CGImageCreateImageWithImageInRect");
 
   CGContextSaveGState(gc);
 
-  rect.origin.x = clip_x;
-  rect.origin.y = clip_y;
-  rect.size.width = clip_w;
-  rect.size.height = clip_h;
+  rect.origin.x = clip.tl.x;
+  rect.origin.y = clip.tl.y;
+  rect.size.width = clip.width();
+  rect.size.height = clip.height();
 
   CGContextClipToRect(gc, rect);
 
   CGContextSetBlendMode(gc, kCGBlendModeCopy);
   CGContextSetInterpolationQuality(gc, kCGInterpolationMedium);
 
-  rect.origin.x = x;
-  rect.origin.y = y;
-  rect.size.width = w;
-  rect.size.height = h;
+  rect.origin.x = dst.tl.x;
+  rect.origin.y = dst.tl.y;
+  rect.size.width = dst.width();
+  rect.size.height = dst.height();
 
-  CGContextDrawImage(gc, rect, image);
+  CGContextDrawImage(gc, rect, subimage);
 
   CGContextRestoreGState(gc);
 
+  CGImageRelease(subimage);
   CGImageRelease(image);
+}
+
+// Flip a rectangle between top left and bottom left coordinates
+static core::Rect flip_rect(const core::Rect& r, int h)
+{
+  return core::Rect(r.tl.x, h - r.br.y, r.br.x, h - r.tl.y);
 }
 
 static CGContextRef make_bitmap(int width, int height, unsigned char* data)
@@ -211,8 +231,8 @@ void Surface::draw(Surface* dst, int src_x, int src_y,
   CGContextRelease(bitmap);
 }
 
-void Surface::drawScaled(int dst_x, int dst_y, int dst_w, int dst_h,
-                         int clip_x, int clip_y, int clip_w, int clip_h)
+void Surface::drawScaled(const core::Rect& src, const core::Rect& dst,
+                         const core::Rect& clip)
 {
   CGColorSpaceRef lut;
   int win_h;
@@ -225,32 +245,27 @@ void Surface::drawScaled(int dst_x, int dst_y, int dst_w, int dst_h,
 
   // macOS Coordinates are from bottom left, not top left
   win_h = Fl_Window::current()->h();
-  dst_y = win_h - (dst_y + dst_h);
-  clip_y = win_h - (clip_y + clip_h);
 
   lut = CGBitmapContextGetColorSpace(fl_gc);
   assert(lut);
 
-  render_scaled(fl_gc, lut, data, width(), height(),
-                dst_x, dst_y, dst_w, dst_h, clip_x, clip_y, clip_w, clip_h);
+  render_scaled(fl_gc, lut, data, width(), height(), src,
+                flip_rect(dst, win_h), flip_rect(clip, win_h));
 
   CGContextRestoreGState(fl_gc);
 }
 
-void Surface::drawScaled(Surface* dst,
-                         int dst_x, int dst_y, int dst_w, int dst_h,
-                         int clip_x, int clip_y, int clip_w, int clip_h)
+void Surface::drawScaled(Surface* target, const core::Rect& src,
+                         const core::Rect& dst, const core::Rect& clip)
 {
   CGContextRef bitmap;
 
-  bitmap = make_bitmap(dst->width(), dst->height(), dst->data);
+  bitmap = make_bitmap(target->width(), target->height(), target->data);
 
   // macOS Coordinates are from bottom left, not top left
-  dst_y = dst->height() - (dst_y + dst_h);
-  clip_y = dst->height() - (clip_y + clip_h);
-
-  render_scaled(bitmap, srgb, data, width(), height(),
-                dst_x, dst_y, dst_w, dst_h, clip_x, clip_y, clip_w, clip_h);
+  render_scaled(bitmap, srgb, data, width(), height(), src,
+                flip_rect(dst, target->height()),
+                flip_rect(clip, target->height()));
 
   CGContextRelease(bitmap);
 }

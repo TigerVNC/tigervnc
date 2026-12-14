@@ -58,6 +58,7 @@
 #include "vncviewer.h"
 
 #include "PlatformPixelBuffer.h"
+#include "ScreenWindow.h"
 
 #include <FL/fl_draw.H>
 #include <FL/fl_ask.H>
@@ -125,6 +126,8 @@ Viewport::Viewport(int w, int h, CConn* cc_)
   assert(frameBuffer);
   cc->setFramebuffer(frameBuffer);
 
+  srcRect = core::Rect(0, 0, w, h);
+
   contextMenu = new Fl_Menu_Button(0, 0, 0, 0);
   // Setting box type to FL_NO_BOX prevents it from trying to draw the
   // button component (which we don't want)
@@ -161,11 +164,7 @@ Viewport::~Viewport()
 
   OptionsDialog::removeCallback(handleOptions);
 
-  if (cursor) {
-    if (!cursor->alloc_array)
-      delete [] cursor->array;
-    delete cursor;
-  }
+  freeCursor(cursor);
 
   delete keyboard;
   Fl::enable_im();
@@ -180,32 +179,19 @@ Viewport::~Viewport()
 
 void Viewport::updateWindow()
 {
-  core::Rect r;
+  core::Rect r, local;
 
   r = frameBuffer->getDamage();
   if (r.is_empty())
     return;
 
-  if (isScaled()) {
-    double sx, sy;
-    int x1, y1, x2, y2;
+  local = mapping().damageToLocal(r);
+  if (!local.is_empty())
+    damage(FL_DAMAGE_USER1, local.tl.x + x(), local.tl.y + y(),
+           local.width(), local.height());
 
-    sx = (double)w() / frameBuffer->width();
-    sy = (double)h() / frameBuffer->height();
-
-    // Round outwards, plus an extra pixel as the scaling filter blends
-    // in neighbouring pixels
-    x1 = (int)floor(r.tl.x * sx) - 1;
-    y1 = (int)floor(r.tl.y * sy) - 1;
-    x2 = (int)ceil(r.br.x * sx) + 1;
-    y2 = (int)ceil(r.br.y * sy) + 1;
-
-    r = core::Rect(x1, y1, x2, y2).intersect({0, 0, w(), h()});
-    if (r.is_empty())
-      return;
-  }
-
-  damage(FL_DAMAGE_USER1, r.tl.x + x(), r.tl.y + y(), r.width(), r.height());
+  for (ScreenView* view : views)
+    view->damageFramebuffer(r);
 }
 
 void Viewport::resizeFramebuffer(int w, int h)
@@ -220,43 +206,76 @@ void Viewport::resizeFramebuffer(int w, int h)
   assert(frameBuffer);
   cc->setFramebuffer(frameBuffer);
 
+  // Show everything until told otherwise
+  srcRect = core::Rect(0, 0, w, h);
+
   // The scale factor might have changed
   setCursor();
 }
 
-int Viewport::framebufferWidth()
+PlatformPixelBuffer* Viewport::framebuffer()
 {
-  return frameBuffer->width();
+  return frameBuffer;
 }
 
-int Viewport::framebufferHeight()
+void Viewport::setSourceRect(const core::Rect& r)
 {
-  return frameBuffer->height();
+  core::Rect clipped;
+
+  clipped = r.intersect(core::Rect(0, 0, frameBuffer->width(),
+                                   frameBuffer->height()));
+  if (clipped.is_empty())
+    clipped = core::Rect(0, 0, frameBuffer->width(),
+                         frameBuffer->height());
+
+  if (clipped == srcRect)
+    return;
+
+  srcRect = clipped;
+
+  damage(FL_DAMAGE_ALL);
+  setCursor();
+}
+
+const core::Rect& Viewport::sourceRect()
+{
+  return srcRect;
 }
 
 bool Viewport::isScaled()
 {
-  return (w() != frameBuffer->width()) || (h() != frameBuffer->height());
+  return mapping().isScaled();
+}
+
+FramebufferMapping Viewport::mapping()
+{
+  return FramebufferMapping(srcRect, w(), h());
 }
 
 core::Point Viewport::toFramebuffer(const core::Point& pos)
 {
-  if (!isScaled() || (w() <= 0) || (h() <= 0))
-    return pos;
+  // Only showing part of the framebuffer means that the rest is shown
+  // elsewhere, so don't let the pointer wander off in to that
+  if (srcRect != core::Rect(0, 0, frameBuffer->width(),
+                            frameBuffer->height()))
+    return mapping().toFramebufferClamped(pos);
 
-  // Map to the centre of the widget pixel to avoid a bias towards the
-  // top left
-  return {(int)floor((pos.x + 0.5) * frameBuffer->width() / w()),
-          (int)floor((pos.y + 0.5) * frameBuffer->height() / h())};
+  return mapping().toFramebuffer(pos);
 }
 
 core::Point Viewport::fromFramebuffer(const core::Point& pos)
 {
-  if (!isScaled())
-    return pos;
+  return mapping().fromFramebuffer(pos);
+}
 
-  return {(int)floor((pos.x + 0.5) * w() / frameBuffer->width()),
-          (int)floor((pos.y + 0.5) * h() / frameBuffer->height())};
+void Viewport::addView(ScreenView* view)
+{
+  views.insert(view);
+}
+
+void Viewport::removeView(ScreenView* view)
+{
+  views.erase(view);
 }
 
 static const char * dotcursor_xpm[] = {
@@ -269,23 +288,98 @@ static const char * dotcursor_xpm[] = {
   " ... ",
   "     "};
 
+Fl_RGB_Image* Viewport::createCursor(double scale_x, double scale_y,
+                                     core::Point* hotspot)
+{
+  int width, height;
+  const uint8_t* data;
+
+  Fl_RGB_Image* image;
+
+  width = cc->server.cursor().width();
+  height = cc->server.cursor().height();
+  data = cc->server.cursor().getBuffer();
+
+  if (cursorIsBlank && alwaysCursor) {
+    // This is the default in case the local cursor should be displayed yet cursorType is invalid.
+    // Since the cursor variable isn't used if the cursorType is system, we can do this without checking the current
+    // type which helps handle changing the type while the viewer is running.
+    Fl_Pixmap pxm(dotcursor_xpm);
+    hotspot->x = hotspot->y = 2;
+    return new Fl_RGB_Image(&pxm);
+  }
+
+  if ((width == 0) || (height == 0)) {
+    uint8_t *buffer = new uint8_t[4];
+    memset(buffer, 0, 4);
+    hotspot->x = hotspot->y = 0;
+    return new Fl_RGB_Image(buffer, 1, 1, 4);
+  }
+
+  uint8_t *buffer = new uint8_t[width * height * 4];
+  memcpy(buffer, data, width * height * 4);
+  image = new Fl_RGB_Image(buffer, width, height, 4);
+  *hotspot = cc->server.cursor().hotspot();
+
+  // The cursor should match the scaled remote desktop
+  if ((scale_x != 1.0) || (scale_y != 1.0)) {
+    Fl_RGB_Image* scaled;
+    int sw, sh;
+
+    sw = lround(width * scale_x);
+    sh = lround(height * scale_y);
+    if (sw < 1)
+      sw = 1;
+    if (sh < 1)
+      sh = 1;
+
+    scaled = (Fl_RGB_Image*)image->copy(sw, sh);
+
+    delete [] buffer;
+    delete image;
+
+    image = scaled;
+    hotspot->x = hotspot->x * sw / width;
+    hotspot->y = hotspot->y * sh / height;
+  }
+
+  return image;
+}
+
+void Viewport::freeCursor(Fl_RGB_Image* image)
+{
+  if (!image)
+    return;
+
+  if (!image->alloc_array)
+    delete [] image->array;
+  delete image;
+}
+
+void Viewport::applyCursor(Fl_Window* win, Fl_RGB_Image* image,
+                           const core::Point& hotspot)
+{
+  if (viewOnly) {
+    win->cursor(FL_CURSOR_DEFAULT);
+    return;
+  }
+
+  if (cursorIsBlank && alwaysCursor && (cursorType == "system")) {
+    win->cursor(FL_CURSOR_DEFAULT);
+  } else {
+    win->cursor(image, hotspot.x, hotspot.y);
+  }
+}
+
 void Viewport::setCursor()
 {
   int width, height;
-  core::Point hotspot;
   const uint8_t* data;
 
   int i;
 
-  if (cursor) {
-    if (!cursor->alloc_array)
-      delete [] cursor->array;
-    delete cursor;
-  }
-
   width = cc->server.cursor().width();
   height = cc->server.cursor().height();
-  hotspot = cc->server.cursor().hotspot();
   data = cc->server.cursor().getBuffer();
 
   for (i = 0; i < width*height; i++)
@@ -293,67 +387,28 @@ void Viewport::setCursor()
 
   cursorIsBlank = i == width*height;
 
-  if (cursorIsBlank && alwaysCursor) {
-    // This is the default in case the local cursor should be displayed yet cursorType is invalid.
-    // Since the cursor variable isn't used if the cursorType is system, we can do this without checking the current
-    // type which helps handle changing the type while the viewer is running.
+  if (cursorIsBlank && alwaysCursor)
     vlog.debug("Cursor is empty, using dot");
 
-    Fl_Pixmap pxm(dotcursor_xpm);
-    cursor = new Fl_RGB_Image(&pxm);
-    cursorHotspot.x = cursorHotspot.y = 2;
-  } else {
-    if ((width == 0) || (height == 0)) {
-      uint8_t *buffer = new uint8_t[4];
-      memset(buffer, 0, 4);
-      cursor = new Fl_RGB_Image(buffer, 1, 1, 4);
-      cursorHotspot.x = cursorHotspot.y = 0;
-    } else {
-      uint8_t *buffer = new uint8_t[width * height * 4];
-      memcpy(buffer, data, width * height * 4);
-      cursor = new Fl_RGB_Image(buffer, width, height, 4);
-      cursorHotspot = hotspot;
+  freeCursor(cursor);
 
-      // The cursor should match the scaled remote desktop
-      if (isScaled()) {
-        Fl_RGB_Image* scaled;
-        int sw, sh;
-
-        sw = lround((double)width * w() / frameBuffer->width());
-        sh = lround((double)height * h() / frameBuffer->height());
-        if (sw < 1)
-          sw = 1;
-        if (sh < 1)
-          sh = 1;
-
-        scaled = (Fl_RGB_Image*)cursor->copy(sw, sh);
-
-        delete [] buffer;
-        delete cursor;
-
-        cursor = scaled;
-        cursorHotspot.x = hotspot.x * sw / width;
-        cursorHotspot.y = hotspot.y * sh / height;
-      }
-    }
-  }
+  if (srcRect.is_empty())
+    cursor = createCursor(1.0, 1.0, &cursorHotspot);
+  else
+    cursor = createCursor((double)w() / srcRect.width(),
+                          (double)h() / srcRect.height(),
+                          &cursorHotspot);
 
   if (Fl::belowmouse() == this)
     showCursor();
+
+  for (ScreenView* view : views)
+    view->updateCursor();
 }
 
 void Viewport::showCursor()
 {
-  if (viewOnly) {
-    window()->cursor(FL_CURSOR_DEFAULT);
-    return;
-  }
-
-  if (cursorIsBlank && alwaysCursor && (cursorType == "system")) {
-    window()->cursor(FL_CURSOR_DEFAULT);
-  } else {
-    window()->cursor(cursor, cursorHotspot.x, cursorHotspot.y);
-  }
+  applyCursor(window(), cursor, cursorHotspot);
 }
 
 void Viewport::handleClipboardRequest()
@@ -483,9 +538,12 @@ void Viewport::draw(Surface* dst)
     return;
 
   if (isScaled())
-    frameBuffer->drawScaled(dst, x(), y(), w(), h(), X, Y, W, H);
+    frameBuffer->drawScaled(dst, srcRect,
+                            core::Rect(x(), y(), x() + w(), y() + h()),
+                            core::Rect(X, Y, X + W, Y + H));
   else
-    frameBuffer->draw(dst, X - x(), Y - y(), X, Y, W, H);
+    frameBuffer->draw(dst, X - x() + srcRect.tl.x, Y - y() + srcRect.tl.y,
+                      X, Y, W, H);
 }
 
 
@@ -499,9 +557,12 @@ void Viewport::draw()
     return;
 
   if (isScaled())
-    frameBuffer->drawScaled(x(), y(), w(), h(), X, Y, W, H);
+    frameBuffer->drawScaled(srcRect,
+                            core::Rect(x(), y(), x() + w(), y() + h()),
+                            core::Rect(X, Y, X + W, Y + H));
   else
-    frameBuffer->draw(X - x(), Y - y(), X, Y, W, H);
+    frameBuffer->draw(X - x() + srcRect.tl.x, Y - y() + srcRect.tl.y,
+                      X, Y, W, H);
 }
 
 
@@ -524,7 +585,6 @@ void Viewport::resize(int x, int y, int w, int h)
 int Viewport::handle(int event)
 {
   std::string filtered;
-  int buttonMask, wheelMask;
 
   switch (event) {
   case FL_PASTE:
@@ -561,76 +621,24 @@ int Viewport::handle(int event)
 
   case FL_LEAVE:
     window()->cursor(FL_CURSOR_DEFAULT);
-    // We want a last move event to help trigger edge stuff
-    handlePointerEvent({Fl::event_x() - x(), Fl::event_y() - y()}, 0);
-    return 1;
-
+    /* fall through */
   case FL_PUSH:
   case FL_RELEASE:
   case FL_DRAG:
   case FL_MOVE:
   case FL_MOUSEWHEEL:
-    buttonMask = 0;
-    if (Fl::event_button1())
-      buttonMask |= 1 << 0;
-    if (Fl::event_button2())
-      buttonMask |= 1 << 1;
-    if (Fl::event_button3())
-      buttonMask |= 1 << 2;
-
-  // The back/forward buttons are not supported by FTLK 1.3 and require
-  // a patch which adds these buttons to the FLTK API. These buttons
-  // will be part of the upcoming 1.4 API:
-  //   * https://github.com/fltk/fltk/pull/1081
-  //
-  // A backport for branch-1.3 is available here:
-  //   * https://github.com/fltk/fltk/pull/1083
-#if defined(FL_BUTTON4) && defined(FL_BUTTON5)
-    if (Fl::event_button4())
-      buttonMask |= 1 << 7;
-    if (Fl::event_button5())
-      buttonMask |= 1 << 8;
-#endif
-
-    if (event == FL_MOUSEWHEEL) {
-      wheelMask = 0;
-      if (Fl::event_dy() < 0)
-        wheelMask |= 1 << 3;
-      if (Fl::event_dy() > 0)
-        wheelMask |= 1 << 4;
-      if (Fl::event_dx() < 0)
-        wheelMask |= 1 << 5;
-      if (Fl::event_dx() > 0)
-        wheelMask |= 1 << 6;
-
-      // A quick press of the wheel "button", followed by a immediate
-      // release below
-      handlePointerEvent({Fl::event_x() - x(), Fl::event_y() - y()},
-                         buttonMask | wheelMask);
-    } 
-
-    handlePointerEvent({Fl::event_x() - x(), Fl::event_y() - y()}, buttonMask);
+    handlePointerEvent(event,
+                       toFramebuffer({Fl::event_x() - x(),
+                                      Fl::event_y() - y()}));
     return 1;
 
   case FL_FOCUS:
-    flushPendingClipboard();
-
-    // We may have gotten our lock keys out of sync with the server
-    // whilst we didn't have focus. Try to sort this out.
-    pushLEDState();
-
-    // Resend Ctrl/Alt if needed
-    if (menuCtrlKey)
-      sendKeyPress(FAKE_CTRL_KEY_CODE, 0x1d, XK_Control_L);
-    if (menuAltKey)
-      sendKeyPress(FAKE_ALT_KEY_CODE, 0x38, XK_Alt_L);
-
+    handleFocusIn();
     // Yes, we would like some focus please!
     return 1;
 
   case FL_UNFOCUS:
-    // We won't get more key events, so reset our knowledge about keys
-    resetKeyboard();
+    handleFocusOut();
     return 1;
 
   case FL_KEYDOWN:
@@ -672,7 +680,16 @@ bool Viewport::hasFocus()
   if (!focus)
     focus = Fl::focus();
 
-  return focus == this;
+  if (focus == this)
+    return true;
+
+  // Additional screens shown in other windows share our input
+  for (ScreenView* view : views) {
+    if (focus == view)
+      return true;
+  }
+
+  return false;
 }
 
 void Viewport::handleClipboardChange(int source, void *data)
@@ -755,10 +772,76 @@ void Viewport::flushPendingClipboard()
 }
 
 
-void Viewport::handlePointerEvent(const core::Point& pos,
-                                  uint16_t buttonMask)
+void Viewport::handlePointerEvent(int event, const core::Point& fbPos)
 {
-  filterPointerEvent(toFramebuffer(pos), buttonMask);
+  int buttonMask, wheelMask;
+
+  if (event == FL_LEAVE) {
+    // We want a last move event to help trigger edge stuff
+    filterPointerEvent(fbPos, 0);
+    return;
+  }
+
+  buttonMask = 0;
+  if (Fl::event_button1())
+    buttonMask |= 1 << 0;
+  if (Fl::event_button2())
+    buttonMask |= 1 << 1;
+  if (Fl::event_button3())
+    buttonMask |= 1 << 2;
+
+  // The back/forward buttons are not supported by FTLK 1.3 and require
+  // a patch which adds these buttons to the FLTK API. These buttons
+  // will be part of the upcoming 1.4 API:
+  //   * https://github.com/fltk/fltk/pull/1081
+  //
+  // A backport for branch-1.3 is available here:
+  //   * https://github.com/fltk/fltk/pull/1083
+#if defined(FL_BUTTON4) && defined(FL_BUTTON5)
+  if (Fl::event_button4())
+    buttonMask |= 1 << 7;
+  if (Fl::event_button5())
+    buttonMask |= 1 << 8;
+#endif
+
+  if (event == FL_MOUSEWHEEL) {
+    wheelMask = 0;
+    if (Fl::event_dy() < 0)
+      wheelMask |= 1 << 3;
+    if (Fl::event_dy() > 0)
+      wheelMask |= 1 << 4;
+    if (Fl::event_dx() < 0)
+      wheelMask |= 1 << 5;
+    if (Fl::event_dx() > 0)
+      wheelMask |= 1 << 6;
+
+    // A quick press of the wheel "button", followed by a immediate
+    // release below
+    filterPointerEvent(fbPos, buttonMask | wheelMask);
+  }
+
+  filterPointerEvent(fbPos, buttonMask);
+}
+
+void Viewport::handleFocusIn()
+{
+  flushPendingClipboard();
+
+  // We may have gotten our lock keys out of sync with the server
+  // whilst we didn't have focus. Try to sort this out.
+  pushLEDState();
+
+  // Resend Ctrl/Alt if needed
+  if (menuCtrlKey)
+    sendKeyPress(FAKE_CTRL_KEY_CODE, 0x1d, XK_Control_L);
+  if (menuAltKey)
+    sendKeyPress(FAKE_ALT_KEY_CODE, 0x38, XK_Alt_L);
+}
+
+void Viewport::handleFocusOut()
+{
+  // We won't get more key events, so reset our knowledge about keys
+  resetKeyboard();
 }
 
 
@@ -898,6 +981,16 @@ void Viewport::handleKeyPress(int systemKeyCode,
         break;
       case XK_KP_Enter:
       case XK_Return:
+        // Separate screen windows are toggled on their own
+        if ((Fl::focus() != nullptr) && (Fl::focus() != this) &&
+            (Fl::focus()->top_window() != window())) {
+          Fl_Window* win = Fl::focus()->top_window();
+          if (win->fullscreen_active())
+            win->fullscreen_off();
+          else
+            win->fullscreen();
+          break;
+        }
         if (window()->fullscreen_active()) {
           fullScreen.setParam(false);
           window()->fullscreen_off();

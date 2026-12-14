@@ -316,6 +316,16 @@ desktop will already match the window and no scaling is needed. The
 default is "None".
 .
 .TP
+.B \-WindowPerScreen
+When the server reports more than one screen (monitor) in the remote
+session, show each one in a separate window instead of all of them in
+a single window. The leftmost screen is shown in the main window. The
+windows can be moved, resized, maximized or made full screen
+independently, and \fB-Scaling\fP applies to each of them. Note that
+\fB-RemoteResize\fP is not in effect whilst the screens are shown in
+separate windows.
+.
+.TP
 .B \-SecurityTypes \fIsec-types\fP
 Specify which security schemes to attempt to use when authenticating with
 the server.  Valid values are a comma separated list of \fBNone\fP,
