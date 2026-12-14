@@ -57,6 +57,7 @@
 #include "parameters.h"
 
 static core::LogWriter vlog("ServerDialog");
+static int cancel = 0;
 
 const char* SERVER_HISTORY="tigervnc.history";
 
@@ -109,6 +110,7 @@ ServerDialog::ServerDialog()
 
   button = new Fl_Button(x2, y, BUTTON_WIDTH, BUTTON_HEIGHT, _("Cancel"));
   button->callback(this->handleCancel, this);
+  cancel = 0;
   x2 += BUTTON_WIDTH + INNER_MARGIN;
 
   button = new Fl_Return_Button(x2, y, BUTTON_WIDTH, BUTTON_HEIGHT, _("Connect"));
@@ -130,11 +132,11 @@ ServerDialog::~ServerDialog()
 }
 
 
-std::string ServerDialog::run(const char* servername)
+int ServerDialog::run(const std::string& servernameIn,std::string& servernameOut)
 {
   ServerDialog dialog;
 
-  dialog.serverName->value(servername);
+  dialog.serverName->value(servernameIn.c_str());
 
   dialog.show();
 
@@ -147,11 +149,16 @@ std::string ServerDialog::run(const char* servername)
 
   while (dialog.shown()) Fl::wait();
 
-  if (dialog.serverName->value() == nullptr) {
-    return "";
-  }
+  servernameOut.clear();
 
-  return dialog.serverName->value();
+  if (dialog.serverName->value() == nullptr || dialog.serverName->value()[0] == '\0')
+    // differentiate between the case that dialog was closed with cancel
+    // or no serverName was given to connect to
+    return cancel? 1:-1;  
+
+  servernameOut = dialog.serverName->value();
+  
+  return 0;
 }
 
 void ServerDialog::handleOptions(Fl_Widget* /*widget*/, void* /*data*/)
@@ -274,6 +281,7 @@ void ServerDialog::handleCancel(Fl_Widget* /*widget*/, void* data)
 
   dialog->serverName->value("");
   dialog->hide();
+  cancel = 1;
 }
 
 

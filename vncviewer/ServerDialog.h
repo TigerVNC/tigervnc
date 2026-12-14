@@ -34,7 +34,7 @@ protected:
   ~ServerDialog();
 
 public:
-  static std::string run(const char* servername);
+  static int run(const std::string& servernameIn, std::string& servernameOut);
 
 protected:
   static void handleOptions(Fl_Widget *widget, void *data);
