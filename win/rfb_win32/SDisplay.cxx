@@ -27,6 +27,8 @@
 
 #include <assert.h>
 
+#include <vector>
+
 #include <core/LogWriter.h>
 #include <core/i18n.h>
 #include <core/string.h>
@@ -474,12 +476,27 @@ SDisplay::recreatePixelBuffer(bool force) {
     newScreenRect = new_device->getClipBox();
   }
 
+  // And where the individual monitors are within that
+  ScreenSet newScreenLayout;
+  newScreenLayout = computeScreenLayout(newScreenRect,
+                                        strlen(displayDevice) > 0);
+
   // If nothing has changed & a recreate has not been forced, delete
   // the new device context and return
   if (pb && !force &&
     newScreenRect == screenRect &&
     new_device->getPF() == pb->getPF()) {
     delete new_device;
+
+    // The monitors might have been rearranged without changing the
+    // size of the whole desktop
+    if (newScreenLayout != screenLayout) {
+      vlog.info(_("Monitor layout changed"));
+      screenLayout = newScreenLayout;
+      if (server)
+        server->setScreenLayout(screenLayout);
+    }
+
     return;
   }
 
@@ -499,6 +516,7 @@ SDisplay::recreatePixelBuffer(bool force) {
 
   // Replace the old PixelBuffer
   screenRect = newScreenRect;
+  screenLayout = newScreenLayout;
   pb = new_buffer;
   device = new_device;
 
@@ -517,7 +535,72 @@ SDisplay::recreatePixelBuffer(bool force) {
 
   // Inform the server of the changes
   if (server)
-    server->setPixelBuffer(pb);
+    server->setPixelBuffer(pb, screenLayout);
+}
+
+
+static BOOL CALLBACK monitorEnumProc(HMONITOR monitor, HDC /*dc*/,
+                                     LPRECT /*rect*/, LPARAM data)
+{
+  std::vector<Rect>* monitors = (std::vector<Rect>*)data;
+  MONITORINFO info;
+
+  info.cbSize = sizeof(info);
+  if (GetMonitorInfo(monitor, &info))
+    monitors->push_back({info.rcMonitor.left, info.rcMonitor.top,
+                         info.rcMonitor.right, info.rcMonitor.bottom});
+
+  // Continue the enumeration
+  return TRUE;
+}
+
+ScreenSet
+SDisplay::computeScreenLayout(const Rect& rect, bool singleDevice) {
+  ScreenSet layout;
+  Rect fbRect;
+
+  fbRect = {0, 0, rect.width(), rect.height()};
+
+  // Report each monitor as a separate screen so that clients can show
+  // them separately, unless we are only showing a single monitor
+  if (!singleDevice) {
+    std::vector<Rect> monitors;
+    uint32_t id;
+
+    if (!EnumDisplayMonitors(nullptr, nullptr, monitorEnumProc,
+                             (LPARAM)&monitors))
+      vlog.error("EnumDisplayMonitors failed: %lu", GetLastError());
+
+    id = 1;
+    for (const Rect& monitorRect : monitors) {
+      Rect r;
+
+      // Monitor coordinates are relative to the primary monitor, and
+      // can be negative, but ours are relative to the desktop's corner
+      r = monitorRect.translate(rect.tl.negate()).intersect(fbRect);
+      if (r.is_empty())
+        continue;
+
+      layout.add_screen(Screen(id++, r.tl.x, r.tl.y,
+                               r.width(), r.height(), 0));
+    }
+
+    if ((layout.num_screens() > 0) &&
+        !layout.validate(fbRect.width(), fbRect.height())) {
+      vlog.error(_("Invalid monitor layout, reporting a single screen"));
+      vlog.error("%s", layout.print().c_str());
+      layout = ScreenSet();
+    }
+  }
+
+  // Fall back to a single screen covering everything
+  if (layout.num_screens() == 0)
+    layout.add_screen(Screen(0, 0, 0, fbRect.width(), fbRect.height(), 0));
+
+  vlog.debug("Screen layout:");
+  vlog.debug("%s", layout.print().c_str());
+
+  return layout;
 }
 
 bool SDisplay::flushChangeTracker() {

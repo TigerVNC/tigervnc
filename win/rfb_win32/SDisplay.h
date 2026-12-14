@@ -26,6 +26,7 @@
 
 #include <core/Configuration.h>
 
+#include <rfb/ScreenSet.h>
 #include <rfb/SDesktop.h>
 #include <rfb/UpdateTracker.h>
 
@@ -124,6 +125,8 @@ namespace rfb {
       void stopCore();
       void restartCore();
       void recreatePixelBuffer(bool force=false);
+      rfb::ScreenSet computeScreenLayout(const core::Rect& rect,
+                                         bool singleDevice);
       bool flushChangeTracker();  // true if flushed, false if empty
       bool checkLedState();
 
@@ -135,6 +138,9 @@ namespace rfb {
 
       // -=- The coordinates of Window's entire virtual Screen
       core::Rect screenRect;
+
+      // -=- The monitors inside screenRect, in server coordinates
+      rfb::ScreenSet screenLayout;
 
       // -=- All changes are collected in UN-CLIPPED Display coords and merged
       //     When they are to be flushed to the VNCServer, they are changed
