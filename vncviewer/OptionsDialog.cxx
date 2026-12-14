@@ -359,6 +359,13 @@ void OptionsDialog::loadOptions(void)
 
   handleFullScreenMode(selectedMonitorsButton, this);
 
+  if (scaling == "Fit")
+    scalingChoice->value(2);
+  else if (scaling == "Shrink")
+    scalingChoice->value(1);
+  else
+    scalingChoice->value(0);
+
   /* Misc. */
   sharedCheckbox->value(shared);
   reconnectCheckbox->value(reconnectOnError);
@@ -516,6 +523,13 @@ void OptionsDialog::storeOptions(void)
   }
 
   fullScreenSelectedMonitors.setMonitors(monitorArrangement->value());
+
+  if (scalingChoice->value() == 2)
+    scaling.setParam("Fit");
+  else if (scalingChoice->value() == 1)
+    scaling.setParam("Shrink");
+  else
+    scaling.setParam("None");
 
   /* Misc. */
   shared.setParam(sharedCheckbox->value());
@@ -1235,6 +1249,41 @@ void OptionsDialog::createDisplayPage(int tx, int ty, int tw, int th)
   tx = orig_tx;
   ty += INNER_MARGIN;
   width = tw - OUTER_MARGIN * 2;
+
+  /* Scaling */
+  ty += GROUP_LABEL_OFFSET;
+  Fl_Group *scalingGroup = new Fl_Group(tx, ty, width, 0, _("Scaling"));
+  scalingGroup->labelfont(FL_BOLD);
+  scalingGroup->box(FL_FLAT_BOX);
+  scalingGroup->align(FL_ALIGN_LEFT | FL_ALIGN_TOP);
+
+  {
+    tx += INDENT;
+    ty += TIGHT_MARGIN;
+
+    scalingChoice = new Fl_Choice(LBLLEFT(tx, ty, 150, CHOICE_HEIGHT,
+                                          _("Scale remote desktop")));
+
+    fltk_menu_add(scalingChoice, _("Never"), 0, nullptr, nullptr, 0);
+    fltk_menu_add(scalingChoice, _("Shrink to fit window"),
+                  0, nullptr, nullptr, 0);
+    fltk_menu_add(scalingChoice, _("Fit to window"),
+                  0, nullptr, nullptr, 0);
+
+    fltk_adjust_choice(scalingChoice);
+
+    ty += CHOICE_HEIGHT + TIGHT_MARGIN;
+  }
+  ty -= TIGHT_MARGIN;
+
+  scalingGroup->end();
+  /* Needed for resize to work sanely */
+  scalingGroup->resizable(nullptr);
+  scalingGroup->size(scalingGroup->w(), ty - scalingGroup->y());
+
+  /* Back to normal */
+  tx = orig_tx;
+  ty += INNER_MARGIN;
 
   group->end();
 }

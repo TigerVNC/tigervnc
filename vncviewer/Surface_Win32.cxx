@@ -96,6 +96,61 @@ void Surface::draw(Surface* dst, int src_x, int src_y,
   DeleteDC(dstdc);
 }
 
+void Surface::drawScaled(int dst_x, int dst_y, int dst_w, int dst_h,
+                         int clip_x, int clip_y, int clip_w, int clip_h)
+{
+  HDC dc;
+
+  dc = CreateCompatibleDC(fl_gc);
+  if (!dc)
+    throw core::win32_error("CreateCompatibleDC", GetLastError());
+
+  if (!SelectObject(dc, bitmap))
+    throw core::win32_error("SelectObject", GetLastError());
+
+  SaveDC(fl_gc);
+
+  IntersectClipRect(fl_gc, clip_x, clip_y,
+                    clip_x + clip_w, clip_y + clip_h);
+
+  // HALFTONE gives proper filtering when shrinking, but requires the
+  // brush origin to be reset afterwards
+  SetStretchBltMode(fl_gc, HALFTONE);
+  SetBrushOrgEx(fl_gc, 0, 0, nullptr);
+
+  if (!StretchBlt(fl_gc, dst_x, dst_y, dst_w, dst_h,
+                  dc, 0, 0, width(), height(), SRCCOPY)) {
+    // See comment in draw() above
+    if (GetLastError() != ERROR_INVALID_HANDLE)
+      throw core::win32_error("StretchBlt", GetLastError());
+  }
+
+  RestoreDC(fl_gc, -1);
+
+  DeleteDC(dc);
+}
+
+void Surface::drawScaled(Surface* dst,
+                         int dst_x, int dst_y, int dst_w, int dst_h,
+                         int clip_x, int clip_y, int clip_w, int clip_h)
+{
+  HDC origdc, dstdc;
+
+  dstdc = CreateCompatibleDC(nullptr);
+  if (!dstdc)
+    throw core::win32_error("CreateCompatibleDC", GetLastError());
+
+  if (!SelectObject(dstdc, dst->bitmap))
+    throw core::win32_error("SelectObject", GetLastError());
+
+  origdc = fl_gc;
+  fl_gc = dstdc;
+  drawScaled(dst_x, dst_y, dst_w, dst_h, clip_x, clip_y, clip_w, clip_h);
+  fl_gc = origdc;
+
+  DeleteDC(dstdc);
+}
+
 void Surface::blend(int /*src_x*/, int /*src_y*/,
                     int /*dst_x*/, int /*dst_y*/,
                     int /*dst_w*/, int /*dst_h*/,

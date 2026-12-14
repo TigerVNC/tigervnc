@@ -186,6 +186,14 @@ core::BoolParameter
              _("Listen for incoming connections from VNC servers"),
              false);
 
+core::EnumParameter
+  scaling("Scaling",
+          core::format(
+            "%s (%s)",
+            _("Scale the remote desktop to the size of the local "
+              "window"), "None, Shrink, Fit").c_str(),
+          {"None", "Shrink", "Fit"}, "None");
+
 core::BoolParameter
   remoteResize("RemoteResize",
                _("Dynamically resize the remote desktop size as the "
@@ -291,6 +299,7 @@ static core::Parameter* parameterArray[] = {
   &fullScreen,
   &fullScreenMode,
   &fullScreenSelectedMonitors,
+  &scaling,
   /* Input */
   &viewOnly,
   &emulateMiddleButton,

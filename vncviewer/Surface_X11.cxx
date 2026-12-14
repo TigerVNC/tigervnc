@@ -22,6 +22,7 @@
 
 #include <assert.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <new>
 #include <stdexcept>
@@ -60,6 +61,64 @@ void Surface::draw(Surface* dst, int src_x, int src_y,
 {
   XRenderComposite(fl_display, PictOpSrc, picture, None, dst->picture,
                    src_x, src_y, 0, 0, dst_x, dst_y, dst_w, dst_h);
+}
+
+static void composite_scaled(Picture src, int src_w, int src_h,
+                             Picture dst, int x, int y, int w, int h,
+                             int clip_x, int clip_y,
+                             int clip_w, int clip_h)
+{
+  XTransform transform;
+  XRenderPictureAttributes attrs;
+
+  if ((w <= 0) || (h <= 0))
+    return;
+
+  // The transform maps destination coordinates to source coordinates
+  memset(&transform, 0, sizeof(transform));
+  transform.matrix[0][0] = XDoubleToFixed((double)src_w / w);
+  transform.matrix[1][1] = XDoubleToFixed((double)src_h / h);
+  transform.matrix[2][2] = XDoubleToFixed(1.0);
+
+  XRenderSetPictureTransform(fl_display, src, &transform);
+  XRenderSetPictureFilter(fl_display, src, FilterBilinear, nullptr, 0);
+
+  // Extend the edge pixels outwards, or the filter will blend in
+  // transparent pixels along the right and bottom edges
+  attrs.repeat = RepeatPad;
+  XRenderChangePicture(fl_display, src, CPRepeat, &attrs);
+
+  XRenderComposite(fl_display, PictOpSrc, src, None, dst,
+                   clip_x - x, clip_y - y, 0, 0,
+                   clip_x, clip_y, clip_w, clip_h);
+
+  // Restore the picture to its normal, unscaled state
+  transform.matrix[0][0] = XDoubleToFixed(1.0);
+  transform.matrix[1][1] = XDoubleToFixed(1.0);
+  XRenderSetPictureTransform(fl_display, src, &transform);
+  XRenderSetPictureFilter(fl_display, src, FilterNearest, nullptr, 0);
+  attrs.repeat = RepeatNone;
+  XRenderChangePicture(fl_display, src, CPRepeat, &attrs);
+}
+
+void Surface::drawScaled(int dst_x, int dst_y, int dst_w, int dst_h,
+                         int clip_x, int clip_y, int clip_w, int clip_h)
+{
+  Picture winPict;
+
+  winPict = XRenderCreatePicture(fl_display, fl_window, visFormat, 0, nullptr);
+  composite_scaled(picture, width(), height(), winPict,
+                   dst_x, dst_y, dst_w, dst_h,
+                   clip_x, clip_y, clip_w, clip_h);
+  XRenderFreePicture(fl_display, winPict);
+}
+
+void Surface::drawScaled(Surface* dst,
+                         int dst_x, int dst_y, int dst_w, int dst_h,
+                         int clip_x, int clip_y, int clip_w, int clip_h)
+{
+  composite_scaled(picture, width(), height(), dst->picture,
+                   dst_x, dst_y, dst_w, dst_h, clip_x, clip_y, clip_w, clip_h);
 }
 
 static Picture alpha_mask(int a)

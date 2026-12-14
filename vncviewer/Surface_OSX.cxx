@@ -104,6 +104,42 @@ static void render(CGContextRef gc, CGColorSpaceRef lut,
   CGImageRelease(image);
 }
 
+static void render_scaled(CGContextRef gc, CGColorSpaceRef lut,
+                          const unsigned char* data,
+                          int src_w, int src_h,
+                          int x, int y, int w, int h,
+                          int clip_x, int clip_y,
+                          int clip_w, int clip_h)
+{
+  CGRect rect;
+  CGImageRef image;
+
+  image = create_image(lut, data, src_w, src_h, true);
+
+  CGContextSaveGState(gc);
+
+  rect.origin.x = clip_x;
+  rect.origin.y = clip_y;
+  rect.size.width = clip_w;
+  rect.size.height = clip_h;
+
+  CGContextClipToRect(gc, rect);
+
+  CGContextSetBlendMode(gc, kCGBlendModeCopy);
+  CGContextSetInterpolationQuality(gc, kCGInterpolationMedium);
+
+  rect.origin.x = x;
+  rect.origin.y = y;
+  rect.size.width = w;
+  rect.size.height = h;
+
+  CGContextDrawImage(gc, rect, image);
+
+  CGContextRestoreGState(gc);
+
+  CGImageRelease(image);
+}
+
 static CGContextRef make_bitmap(int width, int height, unsigned char* data)
 {
   CGContextRef bitmap;
@@ -171,6 +207,50 @@ void Surface::draw(Surface* dst, int src_x, int src_y,
 
   render(bitmap, srgb, data, kCGBlendModeCopy, 1.0,
          src_x, src_y, width(), height(), dst_x, dst_y, dst_w, dst_h);
+
+  CGContextRelease(bitmap);
+}
+
+void Surface::drawScaled(int dst_x, int dst_y, int dst_w, int dst_h,
+                         int clip_x, int clip_y, int clip_w, int clip_h)
+{
+  CGColorSpaceRef lut;
+  int win_h;
+
+  CGContextSaveGState(fl_gc);
+
+  // Reset the transformation matrix back to the default identity
+  // matrix as otherwise we get a massive performance hit
+  CGContextConcatCTM(fl_gc, CGAffineTransformInvert(CGContextGetCTM(fl_gc)));
+
+  // macOS Coordinates are from bottom left, not top left
+  win_h = Fl_Window::current()->h();
+  dst_y = win_h - (dst_y + dst_h);
+  clip_y = win_h - (clip_y + clip_h);
+
+  lut = CGBitmapContextGetColorSpace(fl_gc);
+  assert(lut);
+
+  render_scaled(fl_gc, lut, data, width(), height(),
+                dst_x, dst_y, dst_w, dst_h, clip_x, clip_y, clip_w, clip_h);
+
+  CGContextRestoreGState(fl_gc);
+}
+
+void Surface::drawScaled(Surface* dst,
+                         int dst_x, int dst_y, int dst_w, int dst_h,
+                         int clip_x, int clip_y, int clip_w, int clip_h)
+{
+  CGContextRef bitmap;
+
+  bitmap = make_bitmap(dst->width(), dst->height(), dst->data);
+
+  // macOS Coordinates are from bottom left, not top left
+  dst_y = dst->height() - (dst_y + dst_h);
+  clip_y = dst->height() - (clip_y + clip_h);
+
+  render_scaled(bitmap, srgb, data, width(), height(),
+                dst_x, dst_y, dst_w, dst_h, clip_x, clip_y, clip_w, clip_h);
 
   CGContextRelease(bitmap);
 }

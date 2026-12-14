@@ -46,6 +46,19 @@ public:
   // Flush updates to screen
   void updateWindow();
 
+  // Change the size of the remote framebuffer. This is independent of
+  // the widget size, which is the size it is displayed at.
+  void resizeFramebuffer(int w, int h);
+  int framebufferWidth();
+  int framebufferHeight();
+
+  // Is the framebuffer displayed at a size other than its own?
+  bool isScaled();
+
+  // Convert between widget and framebuffer coordinates
+  core::Point toFramebuffer(const core::Point& pos);
+  core::Point fromFramebuffer(const core::Point& pos);
+
   // New image for the locally rendered cursor
   void setCursor();
 

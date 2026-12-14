@@ -22,6 +22,7 @@
 #endif
 
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -182,7 +183,80 @@ void Viewport::updateWindow()
   core::Rect r;
 
   r = frameBuffer->getDamage();
+  if (r.is_empty())
+    return;
+
+  if (isScaled()) {
+    double sx, sy;
+    int x1, y1, x2, y2;
+
+    sx = (double)w() / frameBuffer->width();
+    sy = (double)h() / frameBuffer->height();
+
+    // Round outwards, plus an extra pixel as the scaling filter blends
+    // in neighbouring pixels
+    x1 = (int)floor(r.tl.x * sx) - 1;
+    y1 = (int)floor(r.tl.y * sy) - 1;
+    x2 = (int)ceil(r.br.x * sx) + 1;
+    y2 = (int)ceil(r.br.y * sy) + 1;
+
+    r = core::Rect(x1, y1, x2, y2).intersect({0, 0, w(), h()});
+    if (r.is_empty())
+      return;
+  }
+
   damage(FL_DAMAGE_USER1, r.tl.x + x(), r.tl.y + y(), r.width(), r.height());
+}
+
+void Viewport::resizeFramebuffer(int w, int h)
+{
+  if ((w == frameBuffer->width()) && (h == frameBuffer->height()))
+    return;
+
+  vlog.debug("Resizing framebuffer from %dx%d to %dx%d",
+             frameBuffer->width(), frameBuffer->height(), w, h);
+
+  frameBuffer = new PlatformPixelBuffer(w, h);
+  assert(frameBuffer);
+  cc->setFramebuffer(frameBuffer);
+
+  // The scale factor might have changed
+  setCursor();
+}
+
+int Viewport::framebufferWidth()
+{
+  return frameBuffer->width();
+}
+
+int Viewport::framebufferHeight()
+{
+  return frameBuffer->height();
+}
+
+bool Viewport::isScaled()
+{
+  return (w() != frameBuffer->width()) || (h() != frameBuffer->height());
+}
+
+core::Point Viewport::toFramebuffer(const core::Point& pos)
+{
+  if (!isScaled() || (w() <= 0) || (h() <= 0))
+    return pos;
+
+  // Map to the centre of the widget pixel to avoid a bias towards the
+  // top left
+  return {(int)floor((pos.x + 0.5) * frameBuffer->width() / w()),
+          (int)floor((pos.y + 0.5) * frameBuffer->height() / h())};
+}
+
+core::Point Viewport::fromFramebuffer(const core::Point& pos)
+{
+  if (!isScaled())
+    return pos;
+
+  return {(int)floor((pos.x + 0.5) * w() / frameBuffer->width()),
+          (int)floor((pos.y + 0.5) * h() / frameBuffer->height())};
 }
 
 static const char * dotcursor_xpm[] = {
@@ -239,6 +313,28 @@ void Viewport::setCursor()
       memcpy(buffer, data, width * height * 4);
       cursor = new Fl_RGB_Image(buffer, width, height, 4);
       cursorHotspot = hotspot;
+
+      // The cursor should match the scaled remote desktop
+      if (isScaled()) {
+        Fl_RGB_Image* scaled;
+        int sw, sh;
+
+        sw = lround((double)width * w() / frameBuffer->width());
+        sh = lround((double)height * h() / frameBuffer->height());
+        if (sw < 1)
+          sw = 1;
+        if (sh < 1)
+          sh = 1;
+
+        scaled = (Fl_RGB_Image*)cursor->copy(sw, sh);
+
+        delete [] buffer;
+        delete cursor;
+
+        cursor = scaled;
+        cursorHotspot.x = hotspot.x * sw / width;
+        cursorHotspot.y = hotspot.y * sh / height;
+      }
     }
   }
 
@@ -386,7 +482,10 @@ void Viewport::draw(Surface* dst)
   if ((W == 0) || (H == 0))
     return;
 
-  frameBuffer->draw(dst, X - x(), Y - y(), X, Y, W, H);
+  if (isScaled())
+    frameBuffer->drawScaled(dst, x(), y(), w(), h(), X, Y, W, H);
+  else
+    frameBuffer->draw(dst, X - x(), Y - y(), X, Y, W, H);
 }
 
 
@@ -399,22 +498,26 @@ void Viewport::draw()
   if ((W == 0) || (H == 0))
     return;
 
-  frameBuffer->draw(X - x(), Y - y(), X, Y, W, H);
+  if (isScaled())
+    frameBuffer->drawScaled(x(), y(), w(), h(), X, Y, W, H);
+  else
+    frameBuffer->draw(X - x(), Y - y(), X, Y, W, H);
 }
 
 
 void Viewport::resize(int x, int y, int w, int h)
 {
-  if ((w != frameBuffer->width()) || (h != frameBuffer->height())) {
-    vlog.debug("Resizing framebuffer from %dx%d to %dx%d",
-               frameBuffer->width(), frameBuffer->height(), w, h);
+  bool resizing;
 
-    frameBuffer = new PlatformPixelBuffer(w, h);
-    assert(frameBuffer);
-    cc->setFramebuffer(frameBuffer);
-  }
+  resizing = (w != this->w()) || (h != this->h());
 
+  // Note that this only changes how large the framebuffer is displayed,
+  // see resizeFramebuffer() for changing the framebuffer itself
   Fl_Widget::resize(x, y, w, h);
+
+  // The scale factor might have changed
+  if (resizing)
+    setCursor();
 }
 
 
@@ -655,7 +758,7 @@ void Viewport::flushPendingClipboard()
 void Viewport::handlePointerEvent(const core::Point& pos,
                                   uint16_t buttonMask)
 {
-  filterPointerEvent(pos, buttonMask);
+  filterPointerEvent(toFramebuffer(pos), buttonMask);
 }
 
 
@@ -1015,7 +1118,7 @@ void Viewport::popupContextMenu()
   case ID_RESIZE:
     if (window()->fullscreen_active())
       break;
-    window()->size(w(), h());
+    window()->size(frameBuffer->width(), frameBuffer->height());
     break;
   case ID_CTRL:
     if (m->value())

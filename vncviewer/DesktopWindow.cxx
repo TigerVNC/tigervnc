@@ -24,6 +24,7 @@
 #include <algorithm>
 
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -352,8 +353,12 @@ void DesktopWindow::updateWindow()
 void DesktopWindow::resizeFramebuffer(int new_w, int new_h)
 {
   bool maximized;
+  int old_w, old_h;
 
-  if ((new_w == viewport->w()) && (new_h == viewport->h()))
+  old_w = viewport->framebufferWidth();
+  old_h = viewport->framebufferHeight();
+
+  if ((new_w == old_w) && (new_h == old_h))
     return;
 
   maximized = false;
@@ -374,12 +379,13 @@ void DesktopWindow::resizeFramebuffer(int new_w, int new_h)
   // like they are.
   if (!fullscreen_active() && !maximized && !pendingRemoteResize &&
       !Fl::has_timeout(handleResizeTimeout, this)) {
-    if ((w() == viewport->w()) && (h() == viewport->h()))
+    if ((w() == old_w) && (h() == old_h))
       size(new_w, new_h);
   }
 
-  viewport->size(new_w, new_h);
+  viewport->resizeFramebuffer(new_w, new_h);
 
+  // Also adjusts the display size of the viewport
   repositionWidgets();
 }
 
@@ -400,12 +406,17 @@ void DesktopWindow::setCursor()
 }
 
 
-void DesktopWindow::setCursorPos(const core::Point& pos)
+void DesktopWindow::setCursorPos(const core::Point& fbPos)
 {
+  core::Point pos;
+
   if (!mouseGrabbed) {
     // Do nothing if we do not have the mouse captured.
     return;
   }
+
+  pos = viewport->fromFramebuffer(fbPos);
+
 #if defined(WIN32)
   SetCursorPos(pos.x + x_root() + viewport->x(),
                pos.y + y_root() + viewport->y());
@@ -1473,9 +1484,47 @@ void DesktopWindow::remoteResize()
 }
 
 
+void DesktopWindow::updateViewportSize()
+{
+  int fb_w, fb_h;
+  int new_w, new_h;
+
+  fb_w = viewport->framebufferWidth();
+  fb_h = viewport->framebufferHeight();
+
+  new_w = fb_w;
+  new_h = fb_h;
+
+  if ((scaling != "None") && (fb_w > 0) && (fb_h > 0) &&
+      (w() > 0) && (h() > 0)) {
+    double scale;
+
+    // Preserve the aspect ratio
+    scale = std::min((double)w() / fb_w, (double)h() / fb_h);
+    if ((scaling == "Shrink") && (scale > 1.0))
+      scale = 1.0;
+
+    new_w = std::max(1L, lround(fb_w * scale));
+    new_h = std::max(1L, lround(fb_h * scale));
+  }
+
+  if ((new_w == viewport->w()) && (new_h == viewport->h()))
+    return;
+
+  vlog.debug("Displaying %dx%d framebuffer at %dx%d",
+             fb_w, fb_h, new_w, new_h);
+
+  viewport->size(new_w, new_h);
+  damage(FL_DAMAGE_ALL);
+}
+
+
 void DesktopWindow::repositionWidgets()
 {
   int new_x, new_y;
+
+  // Viewport size
+  updateViewportSize();
 
   // Viewport position
 
@@ -1575,6 +1624,9 @@ void DesktopWindow::handleOptions(void *data)
     self->fullscreen_on();
   else if (!fullScreen && self->fullscreen_active())
     self->fullscreen_off();
+
+  // Scaling might have changed
+  self->repositionWidgets();
 }
 
 void DesktopWindow::handleFullscreenTimeout(void *data)

@@ -306,6 +306,16 @@ Dynamically resize the remote desktop size as the size of the local client
 window changes. Note that this may not work with all VNC servers.
 .
 .TP
+.B \-Scaling \fImode\fP
+Scale the remote desktop so that it fits inside the local window,
+preserving its aspect ratio. It should be either "None" (no scaling),
+"Shrink" (only scale down a remote desktop that is larger than the
+window) or "Fit" (scale up or down to fill the window). When
+\fB-RemoteResize\fP is in effect and the server honours it, the remote
+desktop will already match the window and no scaling is needed. The
+default is "None".
+.
+.TP
 .B \-SecurityTypes \fIsec-types\fP
 Specify which security schemes to attempt to use when authenticating with
 the server.  Valid values are a comma separated list of \fBNone\fP,

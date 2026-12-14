@@ -106,6 +106,7 @@ private:
   static void reconfigureFullscreen(void *data);
   void remoteResize();
 
+  void updateViewportSize();
   void repositionWidgets();
 
   static void handleClose(Fl_Widget *wnd, void *data);

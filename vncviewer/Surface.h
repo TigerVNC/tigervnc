@@ -46,6 +46,15 @@ public:
   void draw(Surface* dst, int src_x, int src_y, int dst_x, int dst_y,
             int dst_w, int dst_h);
 
+  // Draw the entire surface stretched to cover the rectangle
+  // (dst_x, dst_y, dst_w, dst_h), but only touch the destination
+  // pixels inside the clip rectangle
+  void drawScaled(int dst_x, int dst_y, int dst_w, int dst_h,
+                  int clip_x, int clip_y, int clip_w, int clip_h);
+  void drawScaled(Surface* dst,
+                  int dst_x, int dst_y, int dst_w, int dst_h,
+                  int clip_x, int clip_y, int clip_w, int clip_h);
+
   void blend(int src_x, int src_y, int dst_x, int dst_y,
              int dst_w, int dst_h, int a=255);
   void blend(Surface* dst, int src_x, int src_y, int dst_x, int dst_y,
