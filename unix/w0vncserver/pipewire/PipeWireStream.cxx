@@ -30,6 +30,7 @@
 #include <spa/debug/pod.h>
 
 #include <core/LogWriter.h>
+#include <core/Rect.h>
 #include <core/i18n.h>
 #include <core/string.h>
 #include <rfb/PixelFormat.h>
@@ -66,8 +67,8 @@ const pw_stream_events PipeWireStream::streamEventsHandler {
 #endif
 };
 
-PipeWireStream::PipeWireStream(int pipeWireFd_, int nodeId)
-  : pipeWireFd(pipeWireFd_), active(true)
+PipeWireStream::PipeWireStream(int pipeWireFd_, int nodeId, core::Rect geometry_)
+  : pipeWireFd(pipeWireFd_), active(true), geometry(geometry_)
 {
   source = new PipeWireSource();
 
@@ -83,6 +84,9 @@ PipeWireStream::PipeWireStream(int pipeWireFd_, int nodeId)
     delete source;
     throw std::runtime_error(_("Failed to connect to PipeWire server"));
   }
+
+  if (geometry.is_empty())
+    geometry.setXYWH(0, 0, 1280, 720);
 
   start(nodeId);
 }
@@ -126,8 +130,8 @@ void PipeWireStream::start(int nodeId)
 
   pw_stream_add_listener(stream, &streamListener, &streamEventsHandler, this);
 
-  // FIXME: This is a bit ugly
-  spa_rectangle defaultVideoSize{1280,720};
+  spa_rectangle videoSize{(uint32_t)geometry.width(),
+                          (uint32_t)geometry.height()};
   spa_rectangle minVideoSize{1,1};
   spa_rectangle maxVideoSize{4096,4096};
   spa_fraction defaultFramerate{25,1};
@@ -141,7 +145,7 @@ void PipeWireStream::start(int nodeId)
     SPA_FORMAT_VIDEO_format, SPA_POD_CHOICE_ENUM_Id(2, SPA_VIDEO_FORMAT_RGBx,
                                                        SPA_VIDEO_FORMAT_BGRx),
     SPA_FORMAT_VIDEO_size,
-    SPA_POD_CHOICE_RANGE_Rectangle(&defaultVideoSize, &minVideoSize,
+    SPA_POD_CHOICE_RANGE_Rectangle(&videoSize, &minVideoSize,
                                    &maxVideoSize),
     SPA_FORMAT_VIDEO_framerate,
     SPA_POD_CHOICE_RANGE_Fraction(&defaultFramerate, &minFramerate,

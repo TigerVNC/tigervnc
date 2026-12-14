@@ -65,9 +65,10 @@ void PortalDesktop::start()
 {
   assert(!remoteDesktop);
 
-  std::function<void(int, uint32_t)> startPipewire = [this](int fd, uint32_t id) {
+  std::function<void(int, uint32_t, core::Rect)> startPipewire =
+    [this](int fd, uint32_t id, core::Rect geometry) {
     try {
-      pb = new PipeWirePixelBuffer(fd, id, server);
+      pb = new PipeWirePixelBuffer(fd, id, geometry, server);
     } catch (std::exception& e) {
       server->closeClients(
         core::format(_("Failed to create PipeWire pixel buffer: %s"),

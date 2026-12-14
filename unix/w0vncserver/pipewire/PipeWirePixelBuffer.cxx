@@ -56,8 +56,9 @@ static core::LogWriter vlog("PipewirePixelBuffer");
 
 PipeWirePixelBuffer::PipeWirePixelBuffer(int32_t pipewireFd,
                                          uint32_t pipewireId,
+                                         core::Rect geometry_,
                                          rfb::VNCServer* server_)
-  : PipeWireStream(pipewireFd, pipewireId), server(server_),
+  : PipeWireStream(pipewireFd, pipewireId, geometry_), server(server_),
     lastSequence(0)
 {
   cursor = new PipeWireCursor();

@@ -33,6 +33,7 @@
 
 #include <core/Configuration.h>
 #include <core/LogWriter.h>
+#include <core/Rect.h>
 #include <core/i18n.h>
 #include <core/string.h>
 #include <core/xdgdirs.h>
@@ -92,18 +93,27 @@ static int getInputCode(uint32_t button)
   }
 }
 
+struct PipeWireStreamData {
+  uint32_t pwNodeId = 0;
+  std::string id;
+  bool hasPosition = false;
+  bool hasSize = false;
+  core::Rect geometry;
+  uint32_t sourceType = 0;
+};
+
 RemoteDesktop::RemoteDesktop(std::string restoreToken_,
-                             std::function<void(int fd, uint32_t nodeId)>
+                             std::function<void(int fd, uint32_t nodeId, core::Rect geometry)>
                                startPipewireCb_,
                              std::function<void(const char*)>
                                cancelStartCb_,
                              std::function<void()> initClipboardCb_,
                              std::function<void()> clipboardSubscribeCb_)
   : sessionStarted(false), oldButtonMask(0), selectedDevices(0),
-    clipboardEnabled(false), sessionHandle(""), remoteDesktop(nullptr),
-    screenCast(nullptr), session(nullptr), restoreToken(restoreToken_),
-    startPipewireCb(startPipewireCb_), cancelStartCb(cancelStartCb_),
-    initClipboardCb(initClipboardCb_),
+    clipboardEnabled(false), sessionHandle(""), pd(nullptr),
+    remoteDesktop(nullptr), screenCast(nullptr), session(nullptr),
+    restoreToken(restoreToken_), startPipewireCb(startPipewireCb_),
+    cancelStartCb(cancelStartCb_), initClipboardCb(initClipboardCb_),
     clipboardSubscribeCb(clipboardSubscribeCb_)
 {
   remoteDesktop = new PortalProxy("org.freedesktop.portal.Desktop",
@@ -120,6 +130,7 @@ RemoteDesktop::~RemoteDesktop()
   delete session;
   delete screenCast;
   delete remoteDesktop;
+  delete pd;
 }
 
 void RemoteDesktop::notifyKeyboardKeysym(uint32_t keysym, bool down)
@@ -177,12 +188,14 @@ void RemoteDesktop::notifyPointerMotionAbsolute(int x, int y,
   GVariantBuilder optionsBuilder;
   GVariant* params;
 
+  assert(pd);
+
   if (!(selectedDevices & DEV_POINTER))
     return;
 
   g_variant_builder_init(&optionsBuilder, G_VARIANT_TYPE("a{sv}"));
   params = g_variant_new("(oa{sv}udd)", sessionHandle.c_str(),
-                         &optionsBuilder, pipewireNodeId,
+                         &optionsBuilder, pd->pwNodeId,
                          (double)x,(double)y);
 
   try {
@@ -595,6 +608,7 @@ void RemoteDesktop::handleOpenPipewireRemote(GObject *proxy,
   int fd;
 
   assert(G_IS_DBUS_PROXY(proxy));
+  assert(pd);
 
   response = g_dbus_proxy_call_with_unix_fd_list_finish(G_DBUS_PROXY(proxy),
                                                         &fdList, res,
@@ -633,7 +647,7 @@ void RemoteDesktop::handleOpenPipewireRemote(GObject *proxy,
   }
 
   // FIXME: Handle multiple streams
-  startPipewireCb(fd, pipewireNodeId);
+  startPipewireCb(fd, pd->pwNodeId, pd->geometry);
 }
 
 bool RemoteDesktop::parseStreams(GVariant* streams)
@@ -656,11 +670,58 @@ bool RemoteDesktop::parseStreams(GVariant* streams)
   }
 
   stream = g_variant_get_child_value(streams, 0);
-  g_variant_get_child(stream, 0, "u", &pipewireNodeId);
 
+  parseStream(stream);
   g_variant_unref(stream);
 
   return true;
+}
+
+void RemoteDesktop::parseStream(GVariant* stream)
+{
+  GVariant* properties;
+  const char* id;
+  int32_t x;
+  int32_t y;
+  int32_t width;
+  int32_t height;
+
+  x = 0;
+  y = 0;
+  width = 0;
+  height = 0;
+
+  delete pd;
+  pd = new PipeWireStreamData;
+
+  if (!g_variant_check_format_string(stream, "(ua{sv})", false)) {
+    vlog.error(_("Invalid stream format. Expected (ua{sv})"));
+    return;
+  }
+
+  g_variant_get(stream, "(u@a{sv})", &pd->pwNodeId, &properties);
+
+  if (g_variant_lookup(properties, "id", "&s", &id))
+    pd->id = id;
+  else
+    vlog.debug("Property 'id' not found");
+
+  if (g_variant_lookup(properties, "position", "(ii)", &x, &y))
+    pd->hasPosition = true;
+  else
+    vlog.debug("Property 'position' not found");
+
+  if (g_variant_lookup(properties, "size", "(ii)", &width, &height))
+    pd->hasSize = true;
+  else
+    vlog.debug("Property 'size' not found");
+
+  if (!g_variant_lookup(properties, "source_type", "u", &pd->sourceType))
+    vlog.debug("Property 'source_type' not found");
+
+  pd->geometry.setXYWH(x, y, width, height);
+
+  g_variant_unref(properties);
 }
 
 bool RemoteDesktop::loadRestoreToken()

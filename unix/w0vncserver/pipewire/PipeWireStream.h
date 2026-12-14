@@ -23,13 +23,15 @@
 
 #include <pipewire/stream.h>
 
+#include <core/Rect.h>
+
 namespace rfb { class PixelFormat; }
 
 class PipeWireSource;
 
 class PipeWireStream {
 public:
-  PipeWireStream(int pipeWireFd, int nodeId);
+  PipeWireStream(int pipeWireFd, int nodeId, core::Rect geometry);
   virtual ~PipeWireStream();
 
 protected:
@@ -52,6 +54,8 @@ private:
 private:
   int pipeWireFd;
   bool active;
+
+  core::Rect geometry;
 
   PipeWireSource* source;
   pw_core* core;
