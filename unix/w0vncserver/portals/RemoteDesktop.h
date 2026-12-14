@@ -31,7 +31,6 @@ namespace core { struct Rect; }
 
 class PortalProxy;
 class Clipboard;
-struct PendingData;
 struct PipeWireStreamData;
 
 class RemoteDesktop {
