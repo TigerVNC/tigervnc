@@ -118,7 +118,6 @@ HANDLE LaunchProcessWin(DWORD /*dwSessionId*/)
         STARTUPINFO si;
         ZeroMemory(&si, sizeof si);
         si.cb = sizeof si;
-        si.dwFlags = STARTF_USESHOWWINDOW;
         PROCESS_INFORMATION	pi;
         if (CreateProcessAsUser(hToken, nullptr, (char*)cmdLine.c_str(),
                                 nullptr, nullptr, FALSE, DETACHED_PROCESS,
