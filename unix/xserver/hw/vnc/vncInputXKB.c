@@ -648,11 +648,9 @@ static KeyCode getReusableKeycode(XkbDescPtr xkb)
 	return result;
 }
 
-KeyCode vncAddKeysym(KeySym keysym, unsigned state)
+static void setKeysym(DeviceIntPtr dev, KeyCode key, KeySym keysym)
 {
-	DeviceIntPtr master;
 	XkbDescPtr xkb;
-	unsigned int key;
 
 	XkbEventCauseRec cause;
 	XkbChangesRec changes;
@@ -661,18 +659,7 @@ KeyCode vncAddKeysym(KeySym keysym, unsigned state)
 	KeySym *syms;
 	KeySym upper, lower;
 
-	master = GetMaster(vncKeyboardDev, KEYBOARD_OR_FLOAT);
-	xkb = master->key->xkbInfo->desc;
-	for (key = xkb->max_key_code; key >= xkb->min_key_code; key--) {
-		if (XkbKeyNumGroups(xkb, key) == 0)
-			break;
-	}
-
-	if (key < xkb->min_key_code)
-		key = getReusableKeycode(xkb);
-
-	if (!key)
-		return 0;
+	xkb = dev->key->xkbInfo->desc;
 
 	memset(&changes, 0, sizeof(changes));
 	memset(&cause, 0, sizeof(cause));
@@ -721,9 +708,39 @@ KeyCode vncAddKeysym(KeySym keysym, unsigned state)
 	changes.map.first_key_sym = key;
 	changes.map.num_key_syms = 1;
 
-	XkbSendNotification(master, &changes, &cause);
+	XkbSendNotification(dev, &changes, &cause);
+}
 
-	saveAddedKeysym(key, syms[0]);
+KeyCode vncAddKeysym(KeySym keysym, unsigned state)
+{
+	DeviceIntPtr master, dev;
+	XkbDescPtr xkb;
+	unsigned int key;
+
+	master = GetMaster(vncKeyboardDev, KEYBOARD_OR_FLOAT);
+	xkb = master->key->xkbInfo->desc;
+	for (key = xkb->max_key_code; key >= xkb->min_key_code; key--) {
+		if (XkbKeyNumGroups(xkb, key) == 0)
+			break;
+	}
+
+	if (key < xkb->min_key_code)
+		key = getReusableKeycode(xkb);
+
+	if (!key)
+		return 0;
+
+	/*
+	 * Switching slave device replaces the master's keymap with that
+	 * of the slave, so every attached device needs the new keysym.
+	 */
+	for (dev = inputInfo.devices; dev; dev = dev->next) {
+		if (dev->key && GetMaster(dev, KEYBOARD_OR_FLOAT) == master &&
+		    XkbKeycodeInRange(dev->key->xkbInfo->desc, key))
+			setKeysym(dev, key, keysym);
+	}
+
+	saveAddedKeysym(key, XkbKeySymsPtr(xkb, key)[0]);
 
 	return key;
 }
